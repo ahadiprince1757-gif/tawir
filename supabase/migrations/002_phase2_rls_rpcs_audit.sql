@@ -142,241 +142,315 @@ alter table public.schools enable row level security;
 
 -- Members of the school may read their school row
 drop policy if exists pol_schools_member_select on public.schools;
-create policy pol_schools_member_select
-  on public.schools for select
-  using (
-    exists (
-      select 1 from public.school_members sm
-      where sm.school_id = id
-        and sm.user_id   = auth.uid()
-        and sm.status    = 'active'
-    )
-  );
+
+create policy pol_schools_member_select on public.schools for
+select using (
+        exists (
+            select 1
+            from public.school_members sm
+            where
+                sm.school_id = id
+                and sm.user_id = auth.uid ()
+                and sm.status = 'active'
+        )
+    );
 
 -- Only platform admins may insert/update/delete schools (service role handles this)
 drop policy if exists pol_schools_admin_all on public.schools;
-create policy pol_schools_admin_all
-  on public.schools for all
-  using (
-    exists (select 1 from public.platform_admins pa where pa.user_id = auth.uid() and pa.active = true)
-  );
+
+create policy pol_schools_admin_all on public.schools for all using (
+    exists (
+        select 1
+        from public.platform_admins pa
+        where
+            pa.user_id = auth.uid ()
+            and pa.active = true
+    )
+);
 
 -- ── 4b. classes ───────────────────────────────────────────────────────────────
 alter table public.classes enable row level security;
 
 -- Any active member of the same school may read classes
 drop policy if exists pol_classes_member_select on public.classes;
-create policy pol_classes_member_select
-  on public.classes for select
-  using (school_id = public.current_school_id());
+
+create policy pol_classes_member_select on public.classes for
+select using (
+        school_id = public.current_school_id ()
+    );
 
 -- Only school admins (headteacher / deputy) may create or modify classes
 drop policy if exists pol_classes_admin_write on public.classes;
-create policy pol_classes_admin_write
-  on public.classes for all
-  using (public.is_school_admin(school_id))
-  with check (public.is_school_admin(school_id));
+
+create policy pol_classes_admin_write on public.classes for all using (
+    public.is_school_admin (school_id)
+)
+with
+    check (
+        public.is_school_admin (school_id)
+    );
 
 -- ── 4c. school_members ────────────────────────────────────────────────────────
 alter table public.school_members enable row level security;
 
 -- Members may read the full roster of their own school, OR read their own membership record directly
 drop policy if exists pol_school_members_select on public.school_members;
-create policy pol_school_members_select
-  on public.school_members for select
-  using (
+
+create policy pol_school_members_select on public.school_members for select
+using (
     user_id = auth.uid()
     or school_id = public.current_school_id()
-  );
+);
 
 -- Only admins manage membership
 drop policy if exists pol_school_members_admin_write on public.school_members;
-create policy pol_school_members_admin_write
-  on public.school_members for all
-  using (public.is_school_admin(school_id))
-  with check (public.is_school_admin(school_id));
+
+create policy pol_school_members_admin_write on public.school_members for all using (
+    public.is_school_admin (school_id)
+)
+with
+    check (
+        public.is_school_admin (school_id)
+    );
 
 -- ── 4d. profiles ──────────────────────────────────────────────────────────────
 alter table public.profiles enable row level security;
 
 -- Users may read their own profile
 drop policy if exists pol_profiles_own_select on public.profiles;
-create policy pol_profiles_own_select
-  on public.profiles for select
-  using (user_id = auth.uid());
+
+create policy pol_profiles_own_select on public.profiles for
+select using (user_id = auth.uid ());
 
 -- School members may read profiles of their colleagues (for name display)
 drop policy if exists pol_profiles_colleague_select on public.profiles;
-create policy pol_profiles_colleague_select
-  on public.profiles for select
-  using (
-    exists (
-      select 1
-      from public.school_members sm1
-      join public.school_members sm2 on sm1.school_id = sm2.school_id
-      where sm1.user_id = auth.uid()
-        and sm2.user_id = profiles.user_id
-        and sm1.status  = 'active'
-        and sm2.status  = 'active'
-    )
-  );
+
+create policy pol_profiles_colleague_select on public.profiles for
+select using (
+        exists (
+            select 1
+            from public.school_members sm1
+                join public.school_members sm2 on sm1.school_id = sm2.school_id
+            where
+                sm1.user_id = auth.uid ()
+                and sm2.user_id = profiles.user_id
+                and sm1.status = 'active'
+                and sm2.status = 'active'
+        )
+    );
 
 -- Users update their own profile only
 drop policy if exists pol_profiles_own_update on public.profiles;
-create policy pol_profiles_own_update
-  on public.profiles for update
-  using (user_id = auth.uid())
-  with check (user_id = auth.uid());
+
+create policy pol_profiles_own_update on public.profiles for
+update using (user_id = auth.uid ())
+with
+    check (user_id = auth.uid ());
 
 -- ── 4e. subjects ──────────────────────────────────────────────────────────────
 alter table public.subjects enable row level security;
 
 drop policy if exists pol_subjects_member_select on public.subjects;
-create policy pol_subjects_member_select
-  on public.subjects for select
-  using (school_id = public.current_school_id());
+
+create policy pol_subjects_member_select on public.subjects for
+select using (
+        school_id = public.current_school_id ()
+    );
 
 drop policy if exists pol_subjects_admin_write on public.subjects;
-create policy pol_subjects_admin_write
-  on public.subjects for all
-  using (public.is_school_admin(school_id))
-  with check (public.is_school_admin(school_id));
+
+create policy pol_subjects_admin_write on public.subjects for all using (
+    public.is_school_admin (school_id)
+)
+with
+    check (
+        public.is_school_admin (school_id)
+    );
 
 -- ── 4f. teaching_assignments ──────────────────────────────────────────────────
 alter table public.teaching_assignments enable row level security;
 
 -- School members may read assignments in their school
 drop policy if exists pol_ta_member_select on public.teaching_assignments;
-create policy pol_ta_member_select
-  on public.teaching_assignments for select
-  using (school_id = public.current_school_id());
+
+create policy pol_ta_member_select on public.teaching_assignments for
+select using (
+        school_id = public.current_school_id ()
+    );
 
 -- Only admins manage assignments
 drop policy if exists pol_ta_admin_write on public.teaching_assignments;
-create policy pol_ta_admin_write
-  on public.teaching_assignments for all
-  using (public.is_school_admin(school_id))
-  with check (public.is_school_admin(school_id));
+
+create policy pol_ta_admin_write on public.teaching_assignments for all using (
+    public.is_school_admin (school_id)
+)
+with
+    check (
+        public.is_school_admin (school_id)
+    );
 
 -- ── 4g. staff_invitations ─────────────────────────────────────────────────────
 alter table public.staff_invitations enable row level security;
 
 -- Admins read & manage invitations for their school
 drop policy if exists pol_si_admin_all on public.staff_invitations;
-create policy pol_si_admin_all
-  on public.staff_invitations for all
-  using (public.is_school_admin(school_id))
-  with check (public.is_school_admin(school_id));
+
+create policy pol_si_admin_all on public.staff_invitations for all using (
+    public.is_school_admin (school_id)
+)
+with
+    check (
+        public.is_school_admin (school_id)
+    );
 
 -- A user can read a pending invitation addressed to their verified email
 -- (needed for the claim flow — they must see the invitation to claim it)
 drop policy if exists pol_si_own_pending_select on public.staff_invitations;
-create policy pol_si_own_pending_select
-  on public.staff_invitations for select
-  using (
-    lower(email) = lower((
-      select p.email from public.profiles p where p.user_id = auth.uid()
-    ))
-    and status in ('pending', 'awaiting_confirmation')
-    and expires_at > now()
-  );
+
+create policy pol_si_own_pending_select on public.staff_invitations for
+select using (
+        lower(email) = lower(
+            (
+                select p.email
+                from public.profiles p
+                where
+                    p.user_id = auth.uid ()
+            )
+        )
+        and status in (
+            'pending', 'awaiting_confirmation'
+        )
+        and expires_at > now()
+    );
 
 -- ── 4h. staff_invitation_assignments ─────────────────────────────────────────
 alter table public.staff_invitation_assignments enable row level security;
 
 -- Admins only
 drop policy if exists pol_sia_admin_all on public.staff_invitation_assignments;
-create policy pol_sia_admin_all
-  on public.staff_invitation_assignments for all
-  using (public.is_school_admin(school_id))
-  with check (public.is_school_admin(school_id));
+
+create policy pol_sia_admin_all on public.staff_invitation_assignments for all using (
+    public.is_school_admin (school_id)
+)
+with
+    check (
+        public.is_school_admin (school_id)
+    );
 
 -- Invitee can read their own invitation's assignments
 drop policy if exists pol_sia_invitee_select on public.staff_invitation_assignments;
-create policy pol_sia_invitee_select
-  on public.staff_invitation_assignments for select
-  using (
-    exists (
-      select 1
-      from public.staff_invitations si
-      join public.profiles p on lower(p.email) = lower(si.email)
-      where si.id = staff_invitation_assignments.invitation_id
-        and si.school_id = staff_invitation_assignments.school_id
-        and p.user_id = auth.uid()
-        and si.status in ('pending', 'awaiting_confirmation')
-        and si.expires_at > now()
-    )
-  );
+
+create policy pol_sia_invitee_select on public.staff_invitation_assignments for
+select using (
+        exists (
+            select 1
+            from public.staff_invitations si
+                join public.profiles p on lower(p.email) = lower(si.email)
+            where
+                si.id = staff_invitation_assignments.invitation_id
+                and si.school_id = staff_invitation_assignments.school_id
+                and p.user_id = auth.uid ()
+                and si.status in (
+                    'pending', 'awaiting_confirmation'
+                )
+                and si.expires_at > now()
+        )
+    );
 
 -- ── 4i. learners ──────────────────────────────────────────────────────────────
 alter table public.learners enable row level security;
 
 -- School members see only their school's learners
 drop policy if exists pol_learners_member_select on public.learners;
-create policy pol_learners_member_select
-  on public.learners for select
-  using (school_id = public.current_school_id());
+
+create policy pol_learners_member_select on public.learners for
+select using (
+        school_id = public.current_school_id ()
+    );
 
 -- Teachers may see (but not update) all learners in their school
 -- Admins may insert/update/delete learners
 drop policy if exists pol_learners_admin_write on public.learners;
-create policy pol_learners_admin_write
-  on public.learners for all
-  using (public.is_school_admin(school_id))
-  with check (public.is_school_admin(school_id));
+
+create policy pol_learners_admin_write on public.learners for all using (
+    public.is_school_admin (school_id)
+)
+with
+    check (
+        public.is_school_admin (school_id)
+    );
 
 -- ── 4j. learner_enrollments ───────────────────────────────────────────────────
 alter table public.learner_enrollments enable row level security;
 
 drop policy if exists pol_le_member_select on public.learner_enrollments;
-create policy pol_le_member_select
-  on public.learner_enrollments for select
-  using (school_id = public.current_school_id());
+
+create policy pol_le_member_select on public.learner_enrollments for
+select using (
+        school_id = public.current_school_id ()
+    );
 
 drop policy if exists pol_le_admin_write on public.learner_enrollments;
-create policy pol_le_admin_write
-  on public.learner_enrollments for all
-  using (public.is_school_admin(school_id))
-  with check (public.is_school_admin(school_id));
+
+create policy pol_le_admin_write on public.learner_enrollments for all using (
+    public.is_school_admin (school_id)
+)
+with
+    check (
+        public.is_school_admin (school_id)
+    );
 
 -- ── 4k. assessments ───────────────────────────────────────────────────────────
 alter table public.assessments enable row level security;
 
 -- All school members may read assessments (teachers need to see titles, out_of, dates)
 drop policy if exists pol_assessments_member_select on public.assessments;
-create policy pol_assessments_member_select
-  on public.assessments for select
-  using (school_id = public.current_school_id());
+
+create policy pol_assessments_member_select on public.assessments for
+select using (
+        school_id = public.current_school_id ()
+    );
 
 -- A teacher may INSERT an assessment only for a class+subject they are primary for
 drop policy if exists pol_assessments_primary_insert on public.assessments;
-create policy pol_assessments_primary_insert
-  on public.assessments for insert
-  with check (
-    school_id = public.current_school_id()
-    and public.is_primary_teacher_for(school_id, class_id, subject_id)
-  );
+
+create policy pol_assessments_primary_insert on public.assessments for
+insert
+with
+    check (
+        school_id = public.current_school_id ()
+        and public.is_primary_teacher_for (
+            school_id,
+            class_id,
+            subject_id
+        )
+    );
 
 -- A teacher may UPDATE an assessment they created (only while status = 'open')
 drop policy if exists pol_assessments_creator_update on public.assessments;
-create policy pol_assessments_creator_update
-  on public.assessments for update
-  using (
-    school_id  = public.current_school_id()
-    and created_by = auth.uid()
+
+create policy pol_assessments_creator_update on public.assessments for
+update using (
+    school_id = public.current_school_id ()
+    and created_by = auth.uid ()
     and status = 'open'
-  )
-  with check (
-    school_id  = public.current_school_id()
-    and created_by = auth.uid()
-  );
+)
+with
+    check (
+        school_id = public.current_school_id ()
+        and created_by = auth.uid ()
+    );
 
 -- Admins may manage assessments (lock, archive, delete)
 drop policy if exists pol_assessments_admin_all on public.assessments;
-create policy pol_assessments_admin_all
-  on public.assessments for all
-  using (public.is_school_admin(school_id))
-  with check (public.is_school_admin(school_id));
+
+create policy pol_assessments_admin_all on public.assessments for all using (
+    public.is_school_admin (school_id)
+)
+with
+    check (
+        public.is_school_admin (school_id)
+    );
 
 -- ── 4l. assessment_results ────────────────────────────────────────────────────
 -- This is the most critical table: headteachers are NEVER allowed to write marks.
@@ -387,50 +461,61 @@ alter table public.assessment_results enable row level security;
 -- headteacher oversight). Learner privacy is enforced at the app layer for now;
 -- Phase 5 will add fine-grained learner self-view.
 drop policy if exists pol_ar_member_select on public.assessment_results;
-create policy pol_ar_member_select
-  on public.assessment_results for select
-  using (school_id = public.current_school_id());
+
+create policy pol_ar_member_select on public.assessment_results for
+select using (
+        school_id = public.current_school_id ()
+    );
 
 -- A teacher may INSERT a result ONLY if:
 --   • the assessment is 'open' (not locked)
 --   • they are the primary teacher for that assessment's class+subject
 --   • they are not a headteacher or deputy
 drop policy if exists pol_ar_primary_teacher_insert on public.assessment_results;
-create policy pol_ar_primary_teacher_insert
-  on public.assessment_results for insert
-  with check (
-    school_id = public.current_school_id()
-    and public.caller_role_in_school(school_id) = 'teacher'
-    and exists (
-      select 1
-      from public.assessments a
-      where a.school_id = assessment_results.school_id
-        and a.id        = assessment_results.assessment_id
-        and a.status    = 'open'
-        and public.is_primary_teacher_for(a.school_id, a.class_id, a.subject_id)
-    )
-  );
+
+create policy pol_ar_primary_teacher_insert on public.assessment_results for
+insert
+with
+    check (
+        school_id = public.current_school_id ()
+        and public.caller_role_in_school (school_id) = 'teacher'
+        and exists (
+            select 1
+            from public.assessments a
+            where
+                a.school_id = assessment_results.school_id
+                and a.id = assessment_results.assessment_id
+                and a.status = 'open'
+                and public.is_primary_teacher_for (
+                    a.school_id,
+                    a.class_id,
+                    a.subject_id
+                )
+        )
+    );
 
 -- A teacher may UPDATE a result they created (open assessment only)
 drop policy if exists pol_ar_primary_teacher_update on public.assessment_results;
-create policy pol_ar_primary_teacher_update
-  on public.assessment_results for update
-  using (
-    school_id = public.current_school_id()
-    and public.caller_role_in_school(school_id) = 'teacher'
-    and created_by_user_id = auth.uid()
+
+create policy pol_ar_primary_teacher_update on public.assessment_results for
+update using (
+    school_id = public.current_school_id ()
+    and public.caller_role_in_school (school_id) = 'teacher'
+    and created_by_user_id = auth.uid ()
     and exists (
-      select 1
-      from public.assessments a
-      where a.school_id = assessment_results.school_id
-        and a.id        = assessment_results.assessment_id
-        and a.status    = 'open'
+        select 1
+        from public.assessments a
+        where
+            a.school_id = assessment_results.school_id
+            and a.id = assessment_results.assessment_id
+            and a.status = 'open'
     )
-  )
-  with check (
-    school_id = public.current_school_id()
-    and public.caller_role_in_school(school_id) = 'teacher'
-  );
+)
+with
+    check (
+        school_id = public.current_school_id ()
+        and public.caller_role_in_school (school_id) = 'teacher'
+    );
 
 -- Headteachers and deputies: NO insert or update on assessment_results, ever.
 -- (The SELECT policy above is the only access they get.)
@@ -439,108 +524,174 @@ create policy pol_ar_primary_teacher_update
 alter table public.attendance_sessions enable row level security;
 
 drop policy if exists pol_att_sess_member_select on public.attendance_sessions;
-create policy pol_att_sess_member_select
-  on public.attendance_sessions for select
-  using (school_id = public.current_school_id());
+
+create policy pol_att_sess_member_select on public.attendance_sessions for
+select using (
+        school_id = public.current_school_id ()
+    );
 
 -- Teachers assigned to a class may record attendance for it
 drop policy if exists pol_att_sess_teacher_insert on public.attendance_sessions;
-create policy pol_att_sess_teacher_insert
-  on public.attendance_sessions for insert
-  with check (
-    school_id = public.current_school_id()
-    and exists (
-      select 1
-      from public.teaching_assignments ta
-      where ta.school_id = attendance_sessions.school_id
-        and ta.class_id  = attendance_sessions.class_id
-        and ta.user_id   = auth.uid()
-        and ta.status    = 'active'
-        and (ta.valid_to is null or ta.valid_to >= current_date)
-    )
-  );
+
+create policy pol_att_sess_teacher_insert on public.attendance_sessions for
+insert
+with
+    check (
+        school_id = public.current_school_id ()
+        and exists (
+            select 1
+            from public.teaching_assignments ta
+            where
+                ta.school_id = attendance_sessions.school_id
+                and ta.class_id = attendance_sessions.class_id
+                and ta.user_id = auth.uid ()
+                and ta.status = 'active'
+                and (
+                    ta.valid_to is null
+                    or ta.valid_to >= current_date
+                )
+        )
+    );
 
 drop policy if exists pol_att_sess_admin_all on public.attendance_sessions;
-create policy pol_att_sess_admin_all
-  on public.attendance_sessions for all
-  using (public.is_school_admin(school_id))
-  with check (public.is_school_admin(school_id));
+
+create policy pol_att_sess_admin_all on public.attendance_sessions for all using (
+    public.is_school_admin (school_id)
+)
+with
+    check (
+        public.is_school_admin (school_id)
+    );
 
 -- ── 4n. attendance_records ────────────────────────────────────────────────────
 alter table public.attendance_records enable row level security;
 
 drop policy if exists pol_att_rec_member_select on public.attendance_records;
-create policy pol_att_rec_member_select
-  on public.attendance_records for select
-  using (school_id = public.current_school_id());
+
+create policy pol_att_rec_member_select on public.attendance_records for
+select using (
+        school_id = public.current_school_id ()
+    );
 
 drop policy if exists pol_att_rec_teacher_write on public.attendance_records;
-create policy pol_att_rec_teacher_write
-  on public.attendance_records for insert
-  with check (
-    school_id = public.current_school_id()
-    and exists (
-      select 1
-      from public.attendance_sessions s
-      where s.school_id = attendance_records.school_id
-        and s.id        = attendance_records.session_id
-        and s.recorded_by = auth.uid()
-    )
-  );
+
+create policy pol_att_rec_teacher_write on public.attendance_records for
+insert
+with
+    check (
+        school_id = public.current_school_id ()
+        and exists (
+            select 1
+            from public.attendance_sessions s
+            where
+                s.school_id = attendance_records.school_id
+                and s.id = attendance_records.session_id
+                and s.recorded_by = auth.uid ()
+        )
+    );
 
 drop policy if exists pol_att_rec_admin_all on public.attendance_records;
-create policy pol_att_rec_admin_all
-  on public.attendance_records for all
-  using (public.is_school_admin(school_id))
-  with check (public.is_school_admin(school_id));
+
+create policy pol_att_rec_admin_all on public.attendance_records for all using (
+    public.is_school_admin (school_id)
+)
+with
+    check (
+        public.is_school_admin (school_id)
+    );
 
 -- ── 4o. observations / behaviour_records / interventions ─────────────────────
 alter table public.observations enable row level security;
+
 alter table public.behaviour_records enable row level security;
+
 alter table public.interventions enable row level security;
 
 drop policy if exists pol_obs_member_select on public.observations;
-create policy pol_obs_member_select on public.observations for select
-  using (school_id = public.current_school_id());
+
+create policy pol_obs_member_select on public.observations for
+select using (
+        school_id = public.current_school_id ()
+    );
 
 drop policy if exists pol_obs_teacher_write on public.observations;
-create policy pol_obs_teacher_write on public.observations for insert
-  with check (school_id = public.current_school_id() and teacher_id = auth.uid());
+
+create policy pol_obs_teacher_write on public.observations for
+insert
+with
+    check (
+        school_id = public.current_school_id ()
+        and teacher_id = auth.uid ()
+    );
 
 drop policy if exists pol_obs_own_update on public.observations;
-create policy pol_obs_own_update on public.observations for update
-  using (school_id = public.current_school_id() and teacher_id = auth.uid())
-  with check (school_id = public.current_school_id());
+
+create policy pol_obs_own_update on public.observations for
+update using (
+    school_id = public.current_school_id ()
+    and teacher_id = auth.uid ()
+)
+with
+    check (
+        school_id = public.current_school_id ()
+    );
 
 drop policy if exists pol_beh_member_select on public.behaviour_records;
-create policy pol_beh_member_select on public.behaviour_records for select
-  using (school_id = public.current_school_id());
+
+create policy pol_beh_member_select on public.behaviour_records for
+select using (
+        school_id = public.current_school_id ()
+    );
 
 drop policy if exists pol_beh_teacher_write on public.behaviour_records;
-create policy pol_beh_teacher_write on public.behaviour_records for insert
-  with check (school_id = public.current_school_id() and reported_by = auth.uid());
+
+create policy pol_beh_teacher_write on public.behaviour_records for
+insert
+with
+    check (
+        school_id = public.current_school_id ()
+        and reported_by = auth.uid ()
+    );
 
 drop policy if exists pol_int_member_select on public.interventions;
-create policy pol_int_member_select on public.interventions for select
-  using (school_id = public.current_school_id());
+
+create policy pol_int_member_select on public.interventions for
+select using (
+        school_id = public.current_school_id ()
+    );
 
 drop policy if exists pol_int_teacher_write on public.interventions;
-create policy pol_int_teacher_write on public.interventions for insert
-  with check (school_id = public.current_school_id() and initiated_by = auth.uid());
+
+create policy pol_int_teacher_write on public.interventions for
+insert
+with
+    check (
+        school_id = public.current_school_id ()
+        and initiated_by = auth.uid ()
+    );
 
 drop policy if exists pol_int_teacher_update on public.interventions;
-create policy pol_int_teacher_update on public.interventions for update
-  using (school_id = public.current_school_id() and initiated_by = auth.uid())
-  with check (school_id = public.current_school_id());
+
+create policy pol_int_teacher_update on public.interventions for
+update using (
+    school_id = public.current_school_id ()
+    and initiated_by = auth.uid ()
+)
+with
+    check (
+        school_id = public.current_school_id ()
+    );
 
 -- ── 4p. audit_logs (APPEND-ONLY — no UPDATE or DELETE ever) ──────────────────
 alter table public.audit_logs enable row level security;
 
 -- Admins may read audit logs for their school
 drop policy if exists pol_audit_admin_select on public.audit_logs;
-create policy pol_audit_admin_select
-  on public.audit_logs for select
-  using (public.is_school_admin(school_id));
+
+create policy pol_audit_admin_select on public.audit_logs for
+select using (
+        public.is_school_admin (school_id)
+    );
 
 -- Nobody (not even authenticated users) may update or delete audit_logs.
 -- INSERT is only via the trigger function (security definer), so no INSERT policy needed.
@@ -1031,34 +1182,102 @@ $$;
 -- `anon` gets nothing on data tables (login page only touches auth.users).
 
 -- Allow authenticated users to call the helper functions
-grant execute on function public.current_school_id()                           to authenticated;
-grant execute on function public.caller_role_in_school(uuid)                   to authenticated;
-grant execute on function public.is_primary_teacher_for(uuid, uuid, uuid)      to authenticated;
-grant execute on function public.is_school_admin(uuid)                         to authenticated;
-grant execute on function public.onboard_staff_member(text, text, text, jsonb) to authenticated;
-grant execute on function public.claim_my_staff_invitation(uuid)               to authenticated;
-grant execute on function public.get_my_teaching_context()                     to authenticated;
+grant
+execute on function public.current_school_id () to authenticated;
+
+grant
+execute on function public.caller_role_in_school (uuid) to authenticated;
+
+grant
+execute on function public.is_primary_teacher_for (uuid, uuid, uuid) to authenticated;
+
+grant
+execute on function public.is_school_admin (uuid) to authenticated;
+
+grant
+execute on function public.onboard_staff_member (text, text, text, jsonb) to authenticated;
+
+grant
+execute on function public.claim_my_staff_invitation (uuid) to authenticated;
+
+grant
+execute on function public.get_my_teaching_context () to authenticated;
 
 -- Table privileges (RLS decides which rows; grants decide which columns)
-grant select               on public.schools                       to authenticated;
-grant select               on public.classes                       to authenticated;
-grant select               on public.school_members                to authenticated;
-grant select, update       on public.profiles                      to authenticated;
-grant select               on public.subjects                      to authenticated;
-grant select               on public.subject_catalog               to authenticated;
-grant select               on public.teaching_assignments          to authenticated;
-grant select               on public.staff_invitations             to authenticated;
-grant select               on public.staff_invitation_assignments  to authenticated;
-grant select               on public.learners                      to authenticated;
-grant select               on public.learner_enrollments           to authenticated;
-grant select, insert, update on public.assessments                 to authenticated;
-grant select, insert, update on public.assessment_results          to authenticated;
-grant select, insert       on public.attendance_sessions           to authenticated;
-grant select, insert       on public.attendance_records            to authenticated;
-grant select, insert, update on public.observations                to authenticated;
-grant select, insert       on public.behaviour_records             to authenticated;
-grant select, insert, update on public.interventions               to authenticated;
+grant
+select on public.schools to authenticated;
+
+grant
+select on public.classes to authenticated;
+
+grant
+select on public.school_members to authenticated;
+
+grant
+select,
+update on public.profiles to authenticated;
+
+grant
+select on public.subjects to authenticated;
+
+grant
+select on public.subject_catalog to authenticated;
+
+grant
+select on public.teaching_assignments to authenticated;
+
+grant
+select on public.staff_invitations to authenticated;
+
+grant
+select on public.staff_invitation_assignments to authenticated;
+
+grant
+select on public.learners to authenticated;
+
+grant
+select on public.learner_enrollments to authenticated;
+
+grant
+select,
+insert
+,
+update on public.assessments to authenticated;
+
+grant
+select,
+insert
+,
+update on public.assessment_results to authenticated;
+
+grant
+select,
+insert
+    on public.attendance_sessions to authenticated;
+
+grant
+select,
+insert
+    on public.attendance_records to authenticated;
+
+grant
+select,
+insert
+,
+update on public.observations to authenticated;
+
+grant
+select,
+insert
+    on public.behaviour_records to authenticated;
+
+grant
+select,
+insert
+,
+update on public.interventions to authenticated;
 -- audit_logs: no direct grants to authenticated; trigger writes via SECURITY DEFINER
-grant select               on public.audit_logs                    to authenticated;
+grant
+select on public.audit_logs to authenticated;
 
 commit;
