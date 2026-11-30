@@ -196,11 +196,10 @@ alter table public.school_members enable row level security;
 -- Members may read the full roster of their own school, OR read their own membership record directly
 drop policy if exists pol_school_members_select on public.school_members;
 
-create policy pol_school_members_select on public.school_members for select
-using (
-    user_id = auth.uid()
-    or school_id = public.current_school_id()
-);
+create policy pol_school_members_select on public.school_members for
+select using (
+        or school_id = public.current_school_id ()
+    );
 
 -- Only admins manage membership
 drop policy if exists pol_school_members_admin_write on public.school_members;
@@ -1204,45 +1203,29 @@ grant
 execute on function public.get_my_teaching_context () to authenticated;
 
 -- Table privileges (RLS decides which rows; grants decide which columns)
-grant
-select on public.schools to authenticated;
+grant select on public.schools to authenticated;
 
-grant
-select on public.classes to authenticated;
+grant select on public.classes to authenticated;
 
-grant
-select on public.school_members to authenticated;
+grant select on public.school_members to authenticated;
 
-grant
-select,
-update on public.profiles to authenticated;
+grant select, update on public.profiles to authenticated;
 
-grant
-select on public.subjects to authenticated;
+grant select on public.subjects to authenticated;
 
-grant
-select on public.subject_catalog to authenticated;
+grant select on public.subject_catalog to authenticated;
 
-grant
-select on public.teaching_assignments to authenticated;
+grant select on public.teaching_assignments to authenticated;
 
-grant
-select on public.staff_invitations to authenticated;
+grant select on public.staff_invitations to authenticated;
 
-grant
-select on public.staff_invitation_assignments to authenticated;
+grant select on public.staff_invitation_assignments to authenticated;
 
-grant
-select on public.learners to authenticated;
+grant select on public.learners to authenticated;
 
-grant
-select on public.learner_enrollments to authenticated;
+grant select on public.learner_enrollments to authenticated;
 
-grant
-select,
-insert
-,
-update on public.assessments to authenticated;
+grant select, insert , update on public.assessments to authenticated;
 
 grant
 select,
@@ -1277,7 +1260,6 @@ insert
 ,
 update on public.interventions to authenticated;
 -- audit_logs: no direct grants to authenticated; trigger writes via SECURITY DEFINER
-grant
-select on public.audit_logs to authenticated;
+grant select on public.audit_logs to authenticated;
 
 commit;
