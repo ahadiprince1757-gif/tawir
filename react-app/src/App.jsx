@@ -27,6 +27,7 @@ export default function App() {
   const auth = useAuth();
   const {
     currentUser,
+    initializing,
     isPlatformAdmin,
     isHeadteacher,
     isTeacher,
@@ -387,6 +388,30 @@ export default function App() {
     setEvents(fetchedEvents.map(createEvent));
     showToast('Data refreshed from database!');
   };
+
+  // ── Gate: wait while Supabase finishes checking OAuth tokens / session ────────
+  if (initializing && !currentUser) {
+    return (
+      <div
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: 'var(--bg)',
+          color: 'var(--muted)',
+          gap: 16,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <img src="/logo.png" alt="Tawi" style={{ width: 32, height: 32, objectFit: 'contain' }} />
+          <span style={{ fontSize: 22, fontWeight: 800, color: 'var(--ink)' }}>Tawi</span>
+        </div>
+        <div style={{ fontSize: 14 }}>Connecting your session…</div>
+      </div>
+    );
+  }
 
   // ── Gate: show login screen if not authenticated ──────────────────────────────
   if (!currentUser) return <LoginView />;

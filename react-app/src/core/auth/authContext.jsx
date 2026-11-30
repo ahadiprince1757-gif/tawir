@@ -14,7 +14,7 @@
  * 5. Full live Supabase Auth integration + Offline high-fidelity seed store.
  */
 
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { supabase, isSupabaseConfigured } from '../database/supabaseClient.js';
 import { api } from '../../api.js';
 
@@ -54,7 +54,12 @@ export function AuthProvider({ children }) {
   });
 
   const [loading, setLoading] = useState(false);
+  const [initializing, setInitializing] = useState(() => isSupabaseConfigured());
   const [error, setError] = useState(null);
+  const schoolsRef = useRef(schools);
+  useEffect(() => {
+    schoolsRef.current = schools;
+  }, [schools]);
 
   // ── Sync Schools, Classes, and Users from Backend ───────────────────────────
   useEffect(() => {
@@ -201,7 +206,10 @@ export function AuthProvider({ children }) {
 
   // ── Refresh Permissions & Remote Context ───────────────────────────────────
   const refreshContext = useCallback(async (providedSession = null) => {
-    if (!isSupabaseConfigured() || !supabase) return;
+    if (!isSupabaseConfigured() || !supabase) {
+      setInitializing(false);
+      return;
+    }
     try {
       setLoading(true);
       setError(null);
@@ -216,30 +224,35 @@ export function AuthProvider({ children }) {
 
       const userId = session.user.id;
 
-      // 1. Check Platform Admin
-      const { data: adminRow } = await supabase
-        .from('platform_admins')
-        .select('*')
-        .eq('user_id', userId)
-        .eq('active', true)
-        .maybeSingle();
-
-      const platformRole = adminRow ? adminRow.role : null;
+      // 1. Check Platform Admin (non-fatal if table/RLS blocks)
+      let platformRole = null;
+      try {
+        const { data: adminRow } = await supabase
+          .from('platform_admins')
+          .select('*')
+          .eq('user_id', userId)
+          .eq('active', true)
+          .maybeSingle();
+        platformRole = adminRow ? adminRow.role : null;
+      } catch {}
 
       // 2. Fetch School Memberships (with school details)
-      const { data: memberRows } = await supabase
-        .from('school_members')
-        .select('school_id, role, status, schools(id, name, code, status)')
-        .eq('user_id', userId)
-        .eq('status', 'active');
+      let memberships = [];
+      try {
+        const { data: memberRows } = await supabase
+          .from('school_members')
+          .select('school_id, role, status, schools(id, name, code, status)')
+          .eq('user_id', userId)
+          .eq('status', 'active');
 
-      const memberships = (memberRows || []).map(r => ({
-        schoolId:   r.school_id,
-        schoolName: r.schools?.name || 'School',
-        schoolCode: r.schools?.code || '',
-        role:       r.role,
-        status:     r.schools?.status || r.status,
-      }));
+        memberships = (memberRows || []).map(r => ({
+          schoolId:   r.school_id,
+          schoolName: r.schools?.name || 'School',
+          schoolCode: r.schools?.code || '',
+          role:       r.role,
+          status:     r.schools?.status || r.status,
+        }));
+      } catch {}
 
       // 3. Call Phase 2 RPC: get_my_teaching_context()
       let rpcCtx = null;
@@ -264,7 +277,6 @@ export function AuthProvider({ children }) {
           }));
         } else if (Array.isArray(rpcCtx.assignments)) {
           teachingAssignments = rpcCtx.assignments;
-          // Deduplicate classes for the class switcher while keeping all subject assignments
           const seenClassIds = new Set();
           for (const a of rpcCtx.assignments) {
             if (!seenClassIds.has(a.class_id)) {
@@ -285,26 +297,28 @@ export function AuthProvider({ children }) {
         }
       } else if (!platformRole) {
         // Fallback for pre-Phase2 databases: read class_memberships
-        const { data: classRows } = await supabase
-          .from('class_memberships')
-          .select('id, school_id, class_id, role, classes(id, name, grade_level, stream)')
-          .eq('user_id', userId);
+        try {
+          const { data: classRows } = await supabase
+            .from('class_memberships')
+            .select('id, school_id, class_id, role, classes(id, name, grade_level, stream)')
+            .eq('user_id', userId);
 
-        classAssignments = (classRows || []).map(r => ({
-          id:         r.id,
-          schoolId:   r.school_id,
-          classId:    r.class_id,
-          className:  r.classes?.name || 'Class',
-          gradeLevel: r.classes?.grade_level || '',
-          stream:     r.classes?.stream || '',
-          role:       r.role,
-        }));
+          classAssignments = (classRows || []).map(r => ({
+            id:         r.id,
+            schoolId:   r.school_id,
+            classId:    r.class_id,
+            className:  r.classes?.name || 'Class',
+            gradeLevel: r.classes?.grade_level || '',
+            stream:     r.classes?.stream || '',
+            role:       r.role,
+          }));
+        } catch {}
       }
 
       const initialSchoolId =
         rpcCtx?.school_id ||
         memberships[0]?.schoolId ||
-        (platformRole ? (schools[0]?.id || '11111111-1111-1111-1111-111111111111') : null);
+        (platformRole ? (schoolsRef.current[0]?.id || '11111111-1111-1111-1111-111111111111') : null);
       const initialClassId = classAssignments[0]?.classId || null;
 
       const updated = {
@@ -333,33 +347,49 @@ export function AuthProvider({ children }) {
       setError(err.message);
     } finally {
       setLoading(false);
+      setInitializing(false);
     }
-  }, [schools]);
+  }, []);
 
-  // ── Subscribe to Supabase Auth State ────────────────────────────────────────
+  // ── Subscribe to Supabase Auth State (single stable listener) ───────────────
   useEffect(() => {
-    if (!isSupabaseConfigured() || !supabase) return;
+    if (!isSupabaseConfigured() || !supabase) {
+      setInitializing(false);
+      return;
+    }
 
     let mounted = true;
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (!mounted) return;
-      if (session) {
-        refreshContext(session);
-      } else {
-        setCurrentUser(null);
-        localStorage.removeItem(SESSION_KEY);
-      }
-    });
-
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      if (!mounted) return;
-      if (event === 'SIGNED_OUT' || !session) {
+      if (event === 'SIGNED_OUT') {
         setCurrentUser(null);
         setActiveSchoolIdState(null);
         setActiveClassIdState(null);
         localStorage.removeItem(SESSION_KEY);
-      } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
-        refreshContext(session);
+        setInitializing(false);
+        return;
+      }
+      if (session) {
+        await refreshContext(session);
+      } else if (event === 'INITIAL_SESSION') {
+        // INITIAL_SESSION fires after Supabase finishes processing any OAuth ?code= or #access_token=
+        setCurrentUser(null);
+        localStorage.removeItem(SESSION_KEY);
+        setInitializing(false);
+      }
+    });
+
+    // Safety fallback if INITIAL_SESSION already fired before subscription
+    const hasOAuthParams =
+      window.location.search.includes('code=') ||
+      window.location.hash.includes('access_token=');
+
+    supabase.auth.getSession().then(async ({ data: { session } }) => {
+      if (!mounted) return;
+      if (session) {
+        await refreshContext(session);
+      } else if (!hasOAuthParams) {
+        setInitializing(false);
       }
     });
 
@@ -523,6 +553,7 @@ export function AuthProvider({ children }) {
     classAssignments: currentSchoolClassAssignments,
     activeClass,
     loading,
+    initializing,
     error,
     setActiveSchoolId,
     setActiveClassId,
@@ -546,6 +577,7 @@ export function AuthProvider({ children }) {
     currentSchoolClassAssignments,
     activeClass,
     loading,
+    initializing,
     error,
     setActiveSchoolId,
     setActiveClassId,
