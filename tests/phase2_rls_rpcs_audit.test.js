@@ -86,9 +86,9 @@ async function buildFullDb() {
 
 async function setCurrentUser(db, userId) {
   if (userId) {
-    await db.exec(`select set_config('request.jwt.claim.sub', '${userId}', true)`);
+    await db.exec(`select set_config('request.jwt.claim.sub', '${userId}', false)`);
   } else {
-    await db.exec(`select set_config('request.jwt.claim.sub', '', true)`);
+    await db.exec(`select set_config('request.jwt.claim.sub', '', false)`);
   }
 }
 
@@ -106,8 +106,10 @@ const TEACHER_A2_ID = '11111111-0000-0000-0000-000000000003'; // St Mary's teach
 const TEACHER_B1_ID = '22222222-0000-0000-0000-000000000001'; // Greenwood teacher
 
 // Classes (SCHOOL_A)
+const CLASS_A_PP1_YELLOW  = 'c1000000-0000-0000-0000-000000000001'; // PP1 Yellow (no primary class_teacher in seed)
 const CLASS_A_GRADE2_RED  = 'c1000000-0000-0000-0000-000000000003'; // Grade 2 Red
 const CLASS_A_GRADE3_BLUE = 'c1000000-0000-0000-0000-000000000004'; // Grade 3 Blue
+const CLASS_A_GRADE4_BLUE = 'c1000000-0000-0000-0000-000000000005'; // Grade 4 Blue (no primary class_teacher in seed)
 
 // ---------------------------------------------------------------------------
 // Test A: Helper functions exist and return correct types
@@ -274,8 +276,8 @@ test('Phase 2: claim_my_staff_invitation() happy path and error guards', async (
   const INVITEE_ID    = '99999999-aaaa-aaaa-aaaa-999999999901';
   const INVITEE_EMAIL = 'newteacher@stmarys.test';
   const INV_ID        = '99999999-bbbb-bbbb-bbbb-999999999902';
-  // Use a known class from SCHOOL_A seed
-  const CLASS_ID = CLASS_A_GRADE2_RED;
+  // Use a class from SCHOOL_A seed without an existing primary class_teacher
+  const CLASS_ID = CLASS_A_PP1_YELLOW;
 
   // Insert invitee into auth.users (email confirmed)
   await db.exec(`
@@ -451,14 +453,16 @@ test('Phase 2: audit trigger fires on assessment_results write', async () => {
   }
 
   const asm = asmRes.rows[0];
+  // Format date as ISO string for PostgreSQL (JS Date objects serialize with timezone info PGlite can't parse)
+  const asmDate = asm.date instanceof Date ? asm.date.toISOString().slice(0, 10) : String(asm.date);
 
   const learnerRes = await db.query(`
     select le.learner_id
     from public.learner_enrollments le
     where le.school_id = '${SCHOOL_A_ID}'
       and le.class_id  = '${asm.class_id}'
-      and le.start_date <= '${asm.date}'
-      and (le.end_date is null or le.end_date >= '${asm.date}')
+      and le.start_date <= '${asmDate}'
+      and (le.end_date is null or le.end_date >= '${asmDate}')
       and le.status = 'active'
     limit 1
   `);
@@ -476,10 +480,11 @@ test('Phase 2: audit trigger fires on assessment_results write', async () => {
   );
   const nBefore = parseInt(beforeCount.rows[0].n, 10);
 
+  const testScore = Math.min(10, Number(asm.out_of));
   await db.exec(`
     insert into public.assessment_results (school_id, assessment_id, learner_id, score)
-    values ('${SCHOOL_A_ID}', '${asm.id}', '${learnerId}', 50)
-    on conflict (assessment_id, learner_id) do update set score = 50;
+    values ('${SCHOOL_A_ID}', '${asm.id}', '${learnerId}', ${testScore})
+    on conflict (assessment_id, learner_id) do update set score = ${testScore};
   `);
 
   const afterCount = await db.query(
@@ -493,7 +498,107 @@ test('Phase 2: audit trigger fires on assessment_results write', async () => {
 });
 
 // ---------------------------------------------------------------------------
-// Test H: Phase 2 is fully idempotent (apply twice → no errors)
+// Test H: onboard_staff_member() — PRIMARY PATH (Super Admin creates staff)
+// ---------------------------------------------------------------------------
+test('Phase 2: onboard_staff_member() creates staff member with assignments', async () => {
+  const db = await buildFullDb();
+
+  // Create a new teacher user in auth.users
+  const NEW_TEACHER_ID    = '99999999-5555-5555-5555-999999999501';
+  const NEW_TEACHER_EMAIL = 'alice.wambui@stmarys.test';
+  await db.exec(`
+    insert into auth.users (id, email, email_confirmed_at)
+    values ('${NEW_TEACHER_ID}', '${NEW_TEACHER_EMAIL}', now());
+  `);
+
+  // Get a subject_id from SCHOOL_A for the assignment
+  const subjRes = await db.query(`
+    select id from public.subjects
+    where school_id = '${SCHOOL_A_ID}' and code = 'MATH'
+    limit 1
+  `);
+  const MATH_SUBJECT_ID = subjRes.rows[0].id;
+
+  // ── Happy path: HT_A onboards the new teacher ──
+  await setCurrentUser(db, HT_A_ID);
+  const result = await db.query(`
+    select public.onboard_staff_member(
+      '${NEW_TEACHER_EMAIL}',
+      'Alice Wambui',
+      'teacher',
+      '${JSON.stringify([
+        { class_id: CLASS_A_GRADE2_RED, subject_id: MATH_SUBJECT_ID, assignment_type: 'subject_teacher', is_primary: true },
+        { class_id: CLASS_A_GRADE4_BLUE, subject_id: null, assignment_type: 'class_teacher', is_primary: true }
+      ])}'::jsonb
+    ) as r
+  `);
+  const r = result.rows[0].r;
+
+  assert.equal(r.status, 'onboarded', 'Result status must be onboarded');
+  assert.equal(r.role, 'teacher', 'Role must be teacher');
+  assert.equal(r.school_id, SCHOOL_A_ID, 'School must be SCHOOL_A');
+  assert.equal(r.user_id, NEW_TEACHER_ID, 'User ID must match');
+  assert.equal(r.assignments, 2, 'Two assignments must be created');
+
+  // Verify school_members row
+  const memberRes = await db.query(`
+    select role, status from public.school_members
+    where school_id = '${SCHOOL_A_ID}' and user_id = '${NEW_TEACHER_ID}'
+  `);
+  assert.equal(memberRes.rows.length, 1, 'school_member row must exist');
+  assert.equal(memberRes.rows[0].role, 'teacher');
+  assert.equal(memberRes.rows[0].status, 'active');
+
+  // Verify teaching_assignments
+  const taRes = await db.query(`
+    select class_id, assignment_type, is_primary from public.teaching_assignments
+    where school_id = '${SCHOOL_A_ID}' and user_id = '${NEW_TEACHER_ID}' and status = 'active'
+    order by assignment_type
+  `);
+  assert.equal(taRes.rows.length, 2, 'Two teaching_assignments must exist');
+
+  // Verify profile was created/updated
+  const profRes = await db.query(`
+    select full_name from public.profiles where user_id = '${NEW_TEACHER_ID}'
+  `);
+  assert.equal(profRes.rows[0].full_name, 'Alice Wambui', 'Profile name must be set');
+
+  // Verify audit log
+  const auditRes = await db.query(`
+    select action from public.audit_logs
+    where action = 'school_members.onboard_staff'
+      and actor_user_id = '${HT_A_ID}'
+  `);
+  assert.ok(auditRes.rows.length >= 1, 'Audit log must record the onboarding');
+
+  // ── Guard: teacher cannot onboard ──
+  await setCurrentUser(db, TEACHER_A1_ID);
+  await assert.rejects(
+    () => db.query(`select public.onboard_staff_member('someone@test.test', 'Someone', 'teacher', '[]'::jsonb) as r`),
+    /ONBOARD_ERR_NOT_ADMIN/,
+    'Non-admin teacher must be rejected'
+  );
+
+  // ── Guard: user not found ──
+  await setCurrentUser(db, HT_A_ID);
+  await assert.rejects(
+    () => db.query(`select public.onboard_staff_member('ghost@nowhere.test', 'Ghost', 'teacher', '[]'::jsonb) as r`),
+    /ONBOARD_ERR_USER_NOT_FOUND/,
+    'Non-existent email must be rejected'
+  );
+
+  // ── Guard: invalid role ──
+  await assert.rejects(
+    () => db.query(`select public.onboard_staff_member('${NEW_TEACHER_EMAIL}', 'Alice', 'headteacher', '[]'::jsonb) as r`),
+    /ONBOARD_ERR_INVALID_ROLE/,
+    'headteacher role must be rejected (only teacher/deputy allowed via onboarding)'
+  );
+
+  await db.close();
+});
+
+// ---------------------------------------------------------------------------
+// Test I: Phase 2 is fully idempotent (apply twice → no errors)
 // ---------------------------------------------------------------------------
 test('Phase 2 migration is fully idempotent (safe to re-run)', async () => {
   const db = await buildFullDb();

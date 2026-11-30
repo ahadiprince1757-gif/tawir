@@ -7,11 +7,12 @@
 -- Scope (Phase 2 ONLY):
 --   1. Helper functions: current_school_id(), caller_role_in_school(), is_primary_teacher_for()
 --   2. RLS enabled on all sensitive tables with school-scoped isolation policies
---   3. claim_my_staff_invitation()   — verified-email invite claiming with audit
---   4. get_my_teaching_context()     — teacher's classes+subjects for the UI
---   5. expire_stale_invitations()    — idempotent expiry (callable by scheduled job)
---   6. Immutable audit_log trigger   — fires on all sensitive INSERT/UPDATE/DELETE
---   7. Grant table: anon / authenticated receive minimum required privileges
+--   3. Immutable audit_log trigger   — fires on all sensitive INSERT/UPDATE/DELETE
+--   4. onboard_staff_member()        — PRIMARY PATH: Super Admin creates staff + assignments
+--   5. claim_my_staff_invitation()   — SECONDARY: optional self-service invite claiming
+--   6. get_my_teaching_context()     — teacher's classes+subjects for the UI
+--   7. expire_stale_invitations()    — idempotent expiry (callable by scheduled job)
+--   8. Grant table: anon / authenticated receive minimum required privileges
 -- ==============================================================================
 
 begin;
@@ -627,7 +628,144 @@ begin
   end loop;
 end $$;
 
--- ── 6. RPC: claim_my_staff_invitation() ───────────────────────────────────────
+-- ── 6. RPC: onboard_staff_member() ────────────────────────────────────────────
+-- PRIMARY ONBOARDING PATH for Tawi v1:
+--   Super Admin (headteacher / deputy) creates the teacher's staff record,
+--   assigns their role, and assigns their classes/subjects — all in one call.
+--   The teacher then simply signs in with email OTP → Supabase Auth identifies
+--   them → Tawi checks school_members + teaching_assignments → done.
+--
+-- Parameters:
+--   p_email           — teacher's email (must exist in auth.users OR will be linked later)
+--   p_full_name       — teacher's display name
+--   p_role            — 'teacher' | 'deputy_headteacher'
+--   p_assignments     — JSONB array of {class_id, subject_id, assignment_type, is_primary}
+--
+-- Returns: JSONB with created school_member id and assignment count
+
+create or replace function public.onboard_staff_member(
+  p_email       text,
+  p_full_name   text,
+  p_role        text default 'teacher',
+  p_assignments jsonb default '[]'::jsonb
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_caller_school_id uuid;
+  v_target_user_id   uuid;
+  v_member_id        uuid;
+  v_asgn             jsonb;
+  v_asgn_count       integer := 0;
+begin
+  -- 1. Caller must be a school admin
+  v_caller_school_id := public.current_school_id();
+  if v_caller_school_id is null then
+    raise exception 'ONBOARD_ERR_NO_SCHOOL: Caller is not a member of any school';
+  end if;
+
+  if not public.is_school_admin(v_caller_school_id) then
+    raise exception 'ONBOARD_ERR_NOT_ADMIN: Only headteachers and deputies may onboard staff';
+  end if;
+
+  -- 2. Validate role
+  if p_role not in ('teacher', 'deputy_headteacher') then
+    raise exception 'ONBOARD_ERR_INVALID_ROLE: Role must be teacher or deputy_headteacher, got "%"', p_role;
+  end if;
+
+  -- 3. Look up the target user by email (may not exist yet — teacher hasn't signed up)
+  select u.id into v_target_user_id
+  from auth.users u
+  where lower(u.email) = lower(trim(p_email))
+  limit 1;
+
+  -- If the teacher hasn't registered yet, we still create the school_member record.
+  -- When they eventually sign up and sign in, they'll be linked via email matching.
+  -- For now, we'll require the auth.users record to exist (teacher must sign up first).
+  if v_target_user_id is null then
+    raise exception 'ONBOARD_ERR_USER_NOT_FOUND: No Supabase Auth account found for email "%". The teacher must sign up first (email OTP), then you can onboard them.', p_email;
+  end if;
+
+  -- 4. Create / update school_members row
+  insert into public.school_members (school_id, user_id, role, status, invited_by)
+  values (v_caller_school_id, v_target_user_id, p_role, 'active', auth.uid())
+  on conflict (school_id, user_id) do update
+    set role       = excluded.role,
+        status     = 'active',
+        invited_by = excluded.invited_by,
+        updated_at = now()
+  returning id into v_member_id;
+
+  -- 5. Update / create profile with display name
+  insert into public.profiles (user_id, email, full_name)
+  values (v_target_user_id, lower(trim(p_email)), trim(p_full_name))
+  on conflict (user_id) do update
+    set full_name  = case
+          when trim(p_full_name) != '' then trim(p_full_name)
+          else public.profiles.full_name
+        end,
+        updated_at = now();
+
+  -- 6. Create teaching_assignments from the provided array
+  for v_asgn in select * from jsonb_array_elements(p_assignments)
+  loop
+    insert into public.teaching_assignments (
+      school_id, user_id, class_id, subject_id, assignment_type, is_primary,
+      status, valid_from, assigned_by
+    )
+    values (
+      v_caller_school_id,
+      v_target_user_id,
+      (v_asgn ->> 'class_id')::uuid,
+      nullif(v_asgn ->> 'subject_id', '')::uuid,
+      coalesce(v_asgn ->> 'assignment_type', 'class_teacher'),
+      coalesce((v_asgn ->> 'is_primary')::boolean, true),
+      'active',
+      current_date,
+      auth.uid()
+    )
+    on conflict do nothing;
+
+    if found then
+      v_asgn_count := v_asgn_count + 1;
+    end if;
+  end loop;
+
+  -- 7. Write audit log
+  insert into public.audit_logs (
+    actor_user_id, school_id, table_name, record_id, operation, action,
+    tx_id, occurred_at, details
+  ) values (
+    auth.uid(), v_caller_school_id, 'school_members', v_member_id,
+    'RPC', 'school_members.onboard_staff',
+    txid_current(), clock_timestamp(),
+    jsonb_build_object(
+      'email',       lower(trim(p_email)),
+      'full_name',   trim(p_full_name),
+      'role',        p_role,
+      'target_user', v_target_user_id,
+      'assignments', v_asgn_count
+    )
+  );
+
+  return jsonb_build_object(
+    'status',       'onboarded',
+    'member_id',    v_member_id,
+    'user_id',      v_target_user_id,
+    'school_id',    v_caller_school_id,
+    'role',         p_role,
+    'assignments',  v_asgn_count
+  );
+end;
+$$;
+
+-- ── 6b. RPC: claim_my_staff_invitation() ──────────────────────────────────────
+-- SECONDARY / OPTIONAL PATH: for future self-service onboarding.
+-- The PRIMARY path is onboard_staff_member() above (Super Admin creates everything).
+-- This RPC remains available for schools that want controlled invitation workflows.
 -- Called by a newly signed-in teacher to claim a pending invitation.
 -- Guards:
 --   • Caller's email must be verified (email_confirmed_at IS NOT NULL in auth.users)
@@ -894,6 +1032,7 @@ grant execute on function public.current_school_id()                           t
 grant execute on function public.caller_role_in_school(uuid)                   to authenticated;
 grant execute on function public.is_primary_teacher_for(uuid, uuid, uuid)      to authenticated;
 grant execute on function public.is_school_admin(uuid)                         to authenticated;
+grant execute on function public.onboard_staff_member(text, text, text, jsonb) to authenticated;
 grant execute on function public.claim_my_staff_invitation(uuid)               to authenticated;
 grant execute on function public.get_my_teaching_context()                     to authenticated;
 
