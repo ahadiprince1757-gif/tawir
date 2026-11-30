@@ -255,7 +255,7 @@ export default function LearnerMemoryModal({ learnerId, schoolMemory, onClose })
                           {s.formattedPercentage || '—'}
                         </td>
                         <td style={{ textAlign: 'center' }}>
-                          <span className={`tag ${s.grade?.points >= 4 ? 'good' : s.grade?.points <= 2 ? 'alert' : ''}`}>
+                          <span className={`tag ${s.grade?.points >= 7 ? 'good' : s.grade?.points <= 4 ? 'alert' : ''}`}>
                             {s.grade?.code || '—'}
                           </span>
                         </td>

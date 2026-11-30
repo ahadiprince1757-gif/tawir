@@ -12,7 +12,7 @@ export function compileSubject({
   subjectCode,
   assessments = [],
   weightingModel = WEIGHTING_MODELS.EQUAL_PER_MARK,
-  gradingSystem = GRADING_SYSTEMS.STANDARD_PERCENTAGE,
+  gradingSystem = GRADING_SYSTEMS.KJSEA,
 }) {
   const subject = normalizeSubject(subjectCode);
   const normalized = normalizeAssessments(assessments, weightingModel);

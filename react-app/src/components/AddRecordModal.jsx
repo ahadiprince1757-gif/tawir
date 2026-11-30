@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { createEvent } from '../core/database/schema.js';
 import { CANONICAL_SUBJECTS } from '../features/academic-records/models/subjects.js';
+import { resolveGrade } from '../features/academic-records/models/gradingPolicies.js';
 import { XIcon } from '../Icons.jsx';
 
 // ─── Record type definitions ────────────────────────────────────────────────
@@ -297,8 +298,8 @@ export default function AddRecordModal({
                   onBlur={e => { const n = Number(e.target.value); setOutOf(n > 0 ? String(n) : '100'); }}
                 />
                 {pct !== null && (
-                  <span className={`arm-pct-badge ${pct >= 80 ? 'ee' : pct >= 65 ? 'me' : pct >= 50 ? 'ae' : 'be'}`}>
-                    {pct}%
+                  <span className={`arm-pct-badge ${resolveGrade(pct).level.toLowerCase()}`}>
+                    {pct}% {resolveGrade(pct).code}
                   </span>
                 )}
               </div>

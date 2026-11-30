@@ -22,7 +22,7 @@ export function compileClassRecord({
   learnerSubjectMap = new Map(), // learnerId -> Map: subjectCode -> assessment items
   expectedSubjects = CANONICAL_SUBJECTS,
   weightingModel,
-  gradingSystem = GRADING_SYSTEMS.STANDARD_PERCENTAGE,
+  gradingSystem = GRADING_SYSTEMS.KJSEA,
   rankingOptions = {},
 }) {
   // 1. Compile each individual learner

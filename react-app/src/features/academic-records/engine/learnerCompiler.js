@@ -20,7 +20,7 @@ export function compileLearnerRecord({
   subjectAssessmentsMap = new Map(), // subjectCode -> Array of assessment results
   expectedSubjects = CANONICAL_SUBJECTS,
   weightingModel,
-  gradingSystem = GRADING_SYSTEMS.STANDARD_PERCENTAGE,
+  gradingSystem = GRADING_SYSTEMS.KJSEA,
   subjectWeights = {}, // optional subjectCode -> numeric weight
 }) {
   const subjectResults = [];

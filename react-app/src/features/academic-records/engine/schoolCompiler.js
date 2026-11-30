@@ -23,7 +23,7 @@ export function compileSchoolRecord({
   learnerSubjectMap = new Map(),
   expectedSubjects = CANONICAL_SUBJECTS,
   weightingModel,
-  gradingSystem = GRADING_SYSTEMS.STANDARD_PERCENTAGE,
+  gradingSystem = GRADING_SYSTEMS.KJSEA,
 }) {
   const classCompilations = [];
   let totalEnrolled = 0;

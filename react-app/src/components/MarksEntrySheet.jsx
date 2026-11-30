@@ -339,7 +339,7 @@ export default function MarksEntrySheet({
               const percentage = numScore !== null && !isNaN(numScore) && Number(outOf) > 0
                 ? Math.round((numScore / Number(outOf)) * 100)
                 : null;
-              const grade = percentage !== null ? resolveGrade(percentage, GRADING_SYSTEMS.CBC_LEVELS) : null;
+              const grade = percentage !== null ? resolveGrade(percentage, GRADING_SYSTEMS.KJSEA) : null;
               const isOverMax = numScore !== null && numScore > Number(outOf);
 
               return (
@@ -356,7 +356,7 @@ export default function MarksEntrySheet({
                         {isOverMax ? (
                           <span className="mobile-grade-inline tag alert">Exceeds {outOf}</span>
                         ) : grade && percentage !== null ? (
-                          <span className={`mobile-grade-inline grade-${grade.code.toLowerCase()}`}>
+                          <span className={`mobile-grade-inline grade-${grade.level.toLowerCase()}`}>
                             {percentage}% {grade.code}
                           </span>
                         ) : null}
@@ -387,7 +387,7 @@ export default function MarksEntrySheet({
                     {isOverMax ? (
                       <span className="tag alert" style={{ fontSize: 11 }}>Exceeds {outOf}</span>
                     ) : grade && percentage !== null ? (
-                      <span className={`marks-grade-chip grade-${grade.code.toLowerCase()}`} title={grade.label}>
+                      <span className={`marks-grade-chip grade-${grade.level.toLowerCase()}`} title={grade.label}>
                         {percentage}% {grade.code}
                       </span>
                     ) : (
