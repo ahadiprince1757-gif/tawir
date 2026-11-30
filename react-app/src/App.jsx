@@ -416,7 +416,8 @@ export default function App() {
   // ── Gate: show login screen if not authenticated ──────────────────────────────
   if (!currentUser) return <LoginView />;
 
-  if (currentUser.unassigned) {
+  // ── Gate: membership query failed / network error ────────────────────────────
+  if (currentUser.authStatus === 'error') {
     return (
       <div
         style={{
@@ -434,7 +435,7 @@ export default function App() {
             border: '1.5px solid var(--border)',
             borderRadius: 16,
             padding: '32px 28px',
-            maxWidth: 400,
+            maxWidth: 420,
             width: '100%',
             textAlign: 'center',
             display: 'flex',
@@ -442,6 +443,168 @@ export default function App() {
             gap: 16,
           }}
         >
+          <div style={{ fontSize: 32 }}>⚠️</div>
+          <h2 style={{ margin: 0, fontSize: 18, color: 'var(--ink)' }}>
+            Connection Error
+          </h2>
+          <p style={{ margin: 0, fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.5 }}>
+            We could not verify your school membership due to a network or database issue:
+          </p>
+          <div
+            style={{
+              background: '#fef2f2',
+              border: '1px solid #fecaca',
+              borderRadius: 8,
+              padding: '10px 12px',
+              fontSize: 12,
+              color: '#991b1b',
+              textAlign: 'left',
+              wordBreak: 'break-word',
+            }}
+          >
+            {currentUser.membershipErrorMessage || 'Unknown connection error.'}
+          </div>
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 4 }}>
+            <button
+              type="button"
+              onClick={() => auth.refreshContext()}
+              style={{
+                padding: '9px 16px',
+                borderRadius: 8,
+                border: 'none',
+                background: 'var(--ink)',
+                color: 'var(--surface)',
+                fontSize: 13.5,
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Retry Connection
+            </button>
+            <button
+              type="button"
+              onClick={logout}
+              style={{
+                padding: '9px 16px',
+                borderRadius: 8,
+                border: '1.5px solid var(--border)',
+                background: 'var(--surface)',
+                color: 'var(--ink)',
+                fontSize: 13.5,
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Sign Out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ── Gate: suspended teacher or suspended school ──────────────────────────────
+  if (currentUser.authStatus === 'suspended') {
+    return (
+      <div
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: 'var(--bg)',
+          padding: 24,
+        }}
+      >
+        <div
+          style={{
+            background: 'var(--surface)',
+            border: '1.5px solid var(--border)',
+            borderRadius: 16,
+            padding: '32px 28px',
+            maxWidth: 420,
+            width: '100%',
+            textAlign: 'center',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 16,
+          }}
+        >
+          <div style={{ fontSize: 32 }}>🚫</div>
+          <h2 style={{ margin: 0, fontSize: 18, color: '#dc2626' }}>
+            Access Suspended
+          </h2>
+          <p style={{ margin: 0, fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.5 }}>
+            Your staff account or school membership for <strong>{currentUser.email}</strong> is currently deactivated or suspended.
+            Please contact your school administrator or Headteacher.
+          </p>
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 4 }}>
+            <button
+              type="button"
+              onClick={() => auth.refreshContext()}
+              style={{
+                padding: '9px 16px',
+                borderRadius: 8,
+                border: 'none',
+                background: 'var(--ink)',
+                color: 'var(--surface)',
+                fontSize: 13.5,
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Check Status
+            </button>
+            <button
+              type="button"
+              onClick={logout}
+              style={{
+                padding: '9px 16px',
+                borderRadius: 8,
+                border: '1.5px solid var(--border)',
+                background: 'var(--surface)',
+                color: 'var(--ink)',
+                fontSize: 13.5,
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Sign Out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ── Gate: authenticated-but-unassigned staff member ──────────────────────────
+  if (currentUser.authStatus === 'unassigned' || currentUser.unassigned) {
+    return (
+      <div
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: 'var(--bg)',
+          padding: 24,
+        }}
+      >
+        <div
+          style={{
+            background: 'var(--surface)',
+            border: '1.5px solid var(--border)',
+            borderRadius: 16,
+            padding: '32px 28px',
+            maxWidth: 420,
+            width: '100%',
+            textAlign: 'center',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 16,
+          }}
+        >
+          <div style={{ fontSize: 32 }}>🏫</div>
           <h2 style={{ margin: 0, fontSize: 18, color: 'var(--ink)' }}>
             Waiting for School Assignment
           </h2>

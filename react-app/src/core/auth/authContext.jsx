@@ -224,42 +224,90 @@ export function AuthProvider({ children }) {
 
       const userId = session.user.id;
 
-      // 1. Check Platform Admin (non-fatal if table/RLS blocks)
+      // 1. Check Platform Admin
       let platformRole = null;
       try {
-        const { data: adminRow } = await supabase
+        const { data: adminRow, error: adminErr } = await supabase
           .from('platform_admins')
           .select('*')
           .eq('user_id', userId)
           .eq('active', true)
           .maybeSingle();
+        if (adminErr && adminErr.code !== 'PGRST116') {
+          console.warn('Platform admin check warning:', adminErr);
+        }
         platformRole = adminRow ? adminRow.role : null;
-      } catch {}
+      } catch (e) {
+        console.warn('Platform admin query exception:', e);
+      }
 
-      // 2. Fetch School Memberships (with school details)
-      let memberships = [];
+      // 2. Fetch School Memberships (both active and inactive/suspended)
+      let rawMemberships = [];
+      let membershipQueryFailed = false;
+      let membershipErrorMessage = '';
+
       try {
-        const { data: memberRows } = await supabase
+        const { data: memberRows, error: memberErr } = await supabase
           .from('school_members')
           .select('school_id, role, status, schools(id, name, code, status)')
-          .eq('user_id', userId)
-          .eq('status', 'active');
+          .eq('user_id', userId);
 
-        memberships = (memberRows || []).map(r => ({
+        if (memberErr) {
+          membershipQueryFailed = true;
+          membershipErrorMessage = memberErr.message || 'Failed to verify school membership.';
+          console.error('Membership fetch error:', memberErr);
+        } else {
+          rawMemberships = memberRows || [];
+        }
+      } catch (err) {
+        membershipQueryFailed = true;
+        membershipErrorMessage = err.message || 'Network error fetching membership.';
+        console.error('Membership query threw error:', err);
+      }
+
+      // Categorize active vs suspended memberships
+      const activeMemberships = rawMemberships
+        .filter(r => r.status === 'active' && r.schools?.status !== 'suspended')
+        .map(r => ({
           schoolId:   r.school_id,
           schoolName: r.schools?.name || 'School',
           schoolCode: r.schools?.code || '',
           role:       r.role,
           status:     r.schools?.status || r.status,
         }));
-      } catch {}
 
-      // 3. Call Phase 2 RPC: get_my_teaching_context()
+      const suspendedMemberships = rawMemberships
+        .filter(r => r.status === 'inactive' || r.schools?.status === 'suspended')
+        .map(r => ({
+          schoolId:   r.school_id,
+          schoolName: r.schools?.name || 'School',
+          schoolCode: r.schools?.code || '',
+          role:       r.role,
+          status:     r.status,
+          schoolStatus: r.schools?.status,
+        }));
+
+      // Determine First-Class Authorization State:
+      // 'active' | 'unassigned' | 'suspended' | 'error'
+      let authStatus = 'active';
+      if (membershipQueryFailed && !platformRole) {
+        authStatus = 'error';
+      } else if (!platformRole && activeMemberships.length === 0) {
+        if (suspendedMemberships.length > 0) {
+          authStatus = 'suspended';
+        } else {
+          authStatus = 'unassigned';
+        }
+      }
+
+      // 3. Call Phase 2 RPC: get_my_teaching_context() if active
       let rpcCtx = null;
-      try {
-        const { data: ctxData, error: ctxErr } = await supabase.rpc('get_my_teaching_context');
-        if (!ctxErr && ctxData) rpcCtx = ctxData;
-      } catch {}
+      if (authStatus === 'active') {
+        try {
+          const { data: ctxData, error: ctxErr } = await supabase.rpc('get_my_teaching_context');
+          if (!ctxErr && ctxData) rpcCtx = ctxData;
+        } catch {}
+      }
 
       let classAssignments = [];
       let teachingAssignments = [];
@@ -317,7 +365,7 @@ export function AuthProvider({ children }) {
 
       const initialSchoolId =
         rpcCtx?.school_id ||
-        memberships[0]?.schoolId ||
+        activeMemberships[0]?.schoolId ||
         (platformRole ? (schoolsRef.current[0]?.id || '11111111-1111-1111-1111-111111111111') : null);
       const initialClassId = classAssignments[0]?.classId || null;
 
@@ -326,14 +374,17 @@ export function AuthProvider({ children }) {
         name:                session.user.user_metadata?.full_name || session.user.user_metadata?.name || session.user.email,
         email:               session.user.email,
         platformRole,
-        memberships,
+        authStatus, // 'active' | 'unassigned' | 'suspended' | 'error'
+        membershipErrorMessage: membershipErrorMessage || null,
+        memberships:         activeMemberships,
+        suspendedMemberships,
         classAssignments,
         teachingAssignments,
         allowClassTeacherAllSubjects: Boolean(rpcCtx?.allow_class_teacher_all_subjects),
-        unassigned:          !platformRole && memberships.length === 0,
+        unassigned:          authStatus === 'unassigned',
         activeSchoolId:      initialSchoolId,
         activeClassId:       initialClassId,
-        role:                platformRole || memberships[0]?.role || 'teacher',
+        role:                platformRole || activeMemberships[0]?.role || 'teacher',
         className:           classAssignments[0]?.className || null,
         classId:             initialClassId,
       };
