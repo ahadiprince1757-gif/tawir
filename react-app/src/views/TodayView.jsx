@@ -3,6 +3,7 @@ import AddRecordModal from '../components/AddRecordModal.jsx';
 import AddLearnerModal from '../components/AddLearnerModal.jsx';
 import LandscapeResultSheetModal from '../components/LandscapeResultSheetModal.jsx';
 import MarksEntrySheet from '../components/MarksEntrySheet.jsx';
+import ClassResultsSheet from '../components/ClassResultsSheet.jsx';
 import { runSchoolIntelligenceEngine } from '../features/school-intelligence/index.js';
 import { todayDateKey, todayDateLabel, timeLabel } from '../utils/formatters.js';
 
@@ -118,9 +119,9 @@ export default function TodayView({
           </div>
           <div className="teacher-header-actions">
             <button
-              onClick={() => setIsLandscapeSheetOpen(true)}
+              onClick={() => setTeacherMode('results')}
               className="btn-sheet-trigger"
-              title="View & Print Official Landscape Result Sheet"
+              title="Ranked class results"
             >
               Result Sheet
             </button>
@@ -160,9 +161,24 @@ export default function TodayView({
           >
             Marks Entry Sheet
           </button>
+          <button
+            type="button"
+            className={`mode-tab-btn ${teacherMode === 'results' ? 'active' : ''}`}
+            onClick={() => setTeacherMode('results')}
+          >
+            Results
+          </button>
         </div>
 
-        {teacherMode === 'marks' ? (
+        {teacherMode === 'results' ? (
+          <ClassResultsSheet
+            learners={learners}
+            events={events}
+            currentUser={currentUser}
+            activeClass={activeClass}
+            onClose={() => setTeacherMode('attendance')}
+          />
+        ) : teacherMode === 'marks' ? (
           <MarksEntrySheet
             learners={learners}
             events={events}

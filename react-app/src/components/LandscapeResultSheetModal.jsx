@@ -12,7 +12,6 @@ export default function LandscapeResultSheetModal({
   activeSchool,
   activeClass,
 }) {
-  if (!isOpen) return null;
 
   // Build learner-subject assessment map from events stream
   const { classCompilation, sheetData } = useMemo(() => {
@@ -55,6 +54,8 @@ export default function LandscapeResultSheetModal({
 
     return { classCompilation: compiled, sheetData: sheet };
   }, [learners, events, activeSchool, activeClass]);
+
+  if (!isOpen) return null;
 
   const handlePrint = () => {
     window.print();
