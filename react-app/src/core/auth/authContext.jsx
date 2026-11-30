@@ -36,6 +36,7 @@ export function AuthProvider({ children }) {
   const [schools, setSchools] = useState([]);
   const [classes, setClasses] = useState([]);
   const [users, setUsers] = useState([]);
+  const [authUser, setAuthUser] = useState(null);
 
   const [currentUser, setCurrentUser] = useState(() => {
     try {
@@ -215,6 +216,7 @@ export function AuthProvider({ children }) {
       setError(null);
       const session = providedSession || (await supabase.auth.getSession())?.data?.session;
       if (!session) {
+        setAuthUser(null);
         setCurrentUser(null);
         setActiveSchoolIdState(null);
         setActiveClassIdState(null);
@@ -222,6 +224,7 @@ export function AuthProvider({ children }) {
         return;
       }
 
+      setAuthUser(session.user);
       const userId = session.user.id;
 
       // 1. Check Platform Admin
@@ -413,6 +416,7 @@ export function AuthProvider({ children }) {
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (!mounted) return;
       if (event === 'SIGNED_OUT') {
+        setAuthUser(null);
         setCurrentUser(null);
         setActiveSchoolIdState(null);
         setActiveClassIdState(null);
@@ -549,6 +553,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   const logout = useCallback(() => {
+    setAuthUser(null);
     setCurrentUser(null);
     setActiveSchoolIdState(null);
     setActiveClassIdState(null);
@@ -583,6 +588,7 @@ export function AuthProvider({ children }) {
   const supabaseConfigured = isSupabaseConfigured();
 
   const contextValue = useMemo(() => ({
+    authUser,
     currentUser,
     user: currentUser,
     platformRole: currentUser?.platformRole || null,
@@ -617,6 +623,7 @@ export function AuthProvider({ children }) {
     refreshContext,
   }), [
     currentUser,
+    authUser,
     isPlatformAdmin,
     isHeadteacher,
     isTeacher,

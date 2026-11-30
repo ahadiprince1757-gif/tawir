@@ -26,6 +26,7 @@ import SmartSheetView from './views/SmartSheetView.jsx';
 export default function App() {
   const auth = useAuth();
   const {
+    authUser,
     currentUser,
     initializing,
     isPlatformAdmin,
@@ -390,7 +391,7 @@ export default function App() {
   };
 
   // ── Gate: wait while Supabase finishes checking OAuth tokens / session ────────
-  if (initializing && !currentUser) {
+  if (initializing && !authUser && !currentUser) {
     return (
       <div
         style={{
@@ -414,7 +415,32 @@ export default function App() {
   }
 
   // ── Gate: show login screen if not authenticated ──────────────────────────────
-  if (!currentUser) return <LoginView />;
+  // The login screen is ONLY shown when there is NO authenticated session at all
+  if (!authUser && !currentUser) return <LoginView />;
+
+  // If authenticated but still resolving identity or currentUser is preparing
+  if (!currentUser) {
+    return (
+      <div
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: 'var(--bg)',
+          color: 'var(--muted)',
+          gap: 16,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <img src="/logo.png" alt="Tawi" style={{ width: 32, height: 32, objectFit: 'contain' }} />
+          <span style={{ fontSize: 22, fontWeight: 800, color: 'var(--ink)' }}>Tawi</span>
+        </div>
+        <div style={{ fontSize: 14 }}>Resolving your school assignments…</div>
+      </div>
+    );
+  }
 
   // ── Gate: membership query failed / network error ────────────────────────────
   if (currentUser.authStatus === 'error') {
