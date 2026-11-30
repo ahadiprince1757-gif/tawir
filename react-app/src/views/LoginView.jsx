@@ -31,6 +31,7 @@ export default function LoginView() {
     verifyEmailOtp,
     supabaseConfigured,
     loading: authLoading,
+    error: authError,
   } = useAuth();
 
   const [email, setEmail] = useState('');
@@ -39,6 +40,8 @@ export default function LoginView() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
+
+  const displayError = error || authError;
 
   const busy = submitting || authLoading;
 
@@ -385,7 +388,7 @@ export default function LoginView() {
         )}
 
         {/* Error banner */}
-        {error && (
+        {displayError && (
           <div
             style={{
               background: '#fff3cd',
@@ -397,7 +400,7 @@ export default function LoginView() {
               textAlign: 'center',
             }}
           >
-            {error}
+            {displayError}
           </div>
         )}
       </div>

@@ -120,8 +120,9 @@ export default function App() {
     return new SchoolMemory(scopedLearners, scopedEvents);
   }, [scopedLearners, scopedEvents]);
 
-  // ── Backend sync ─────────────────────────────────────────────────────────────
+  // ── Backend sync (only when authenticated) ───────────────────────────────────
   useEffect(() => {
+    if (!authUser) return;
     async function syncBackend() {
       try {
         const [learnersData, eventsData] = await Promise.all([
@@ -141,7 +142,7 @@ export default function App() {
       }
     }
     syncBackend();
-  }, []);
+  }, [authUser]);
 
   // ── LocalStorage mirror ───────────────────────────────────────────────────────
   useEffect(() => { localStorage.setItem('school_memory_learners', JSON.stringify(learners)); }, [learners]);

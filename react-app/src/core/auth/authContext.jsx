@@ -62,8 +62,9 @@ export function AuthProvider({ children }) {
     schoolsRef.current = schools;
   }, [schools]);
 
-  // ── Sync Schools, Classes, and Users from Backend ───────────────────────────
+  // ── Sync Schools, Classes, and Users from Backend (only when authenticated) ──
   useEffect(() => {
+    if (!authUser) return;
     async function loadBackendMetadata() {
       try {
         const [fetchedSchools, fetchedClasses, fetchedUsers] = await Promise.all([
@@ -85,7 +86,7 @@ export function AuthProvider({ children }) {
       }
     }
     loadBackendMetadata();
-  }, []);
+  }, [authUser]);
 
   // ── Resolve Active School Context ───────────────────────────────────────────
   const isPlatformAdmin = Boolean(currentUser?.platformRole === 'super_admin');
@@ -413,9 +414,55 @@ export function AuthProvider({ children }) {
     }
 
     let mounted = true;
+    const urlParams = new URLSearchParams(window.location.search);
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const urlError =
+      urlParams.get('error_description') ||
+      urlParams.get('error') ||
+      hashParams.get('error_description') ||
+      hashParams.get('error');
+
+    if (urlError) {
+      setError(urlError);
+      setCurrentUser(null);
+      localStorage.removeItem(SESSION_KEY);
+      if (window.history.replaceState) {
+        window.history.replaceState({}, document.title, window.location.pathname);
+      }
+      setInitializing(false);
+      return;
+    }
+
+    const oauthCode = urlParams.get('code');
+    const hasOAuthParams =
+      Boolean(oauthCode) ||
+      window.location.hash.includes('access_token=');
+
+    let oauthTimeout = null;
+    if (hasOAuthParams) {
+      oauthTimeout = setTimeout(() => {
+        if (mounted) {
+          console.warn('OAuth code exchange timeout reached.');
+          setError('Google sign-in timed out. Please try signing in again.');
+          setInitializing(false);
+        }
+      }, 10000);
+    }
+
+    const cleanOAuthUrl = () => {
+      if (
+        window.history.replaceState &&
+        (window.location.search.includes('code=') ||
+          window.location.hash.includes('access_token='))
+      ) {
+        window.history.replaceState({}, document.title, window.location.pathname);
+      }
+    };
+
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (!mounted) return;
       if (event === 'SIGNED_OUT') {
+        if (oauthTimeout) clearTimeout(oauthTimeout);
         setAuthUser(null);
         setCurrentUser(null);
         setActiveSchoolIdState(null);
@@ -425,51 +472,63 @@ export function AuthProvider({ children }) {
         return;
       }
       if (session) {
+        if (oauthTimeout) clearTimeout(oauthTimeout);
+        cleanOAuthUrl();
         await refreshContext(session);
-      } else if (event === 'INITIAL_SESSION') {
-        // INITIAL_SESSION fires when Supabase client initializes.
-        // If OAuth query parameters (?code= or #access_token=) are present,
-        // do not set initializing to false; wait for the async exchange to complete.
-        const hasOAuth =
-          window.location.search.includes('code=') ||
-          window.location.hash.includes('access_token=');
-
-        if (!hasOAuth) {
-          setCurrentUser(null);
-          localStorage.removeItem(SESSION_KEY);
-          setInitializing(false);
-        }
+      } else if (event === 'INITIAL_SESSION' && !hasOAuthParams) {
+        setCurrentUser(null);
+        localStorage.removeItem(SESSION_KEY);
+        setInitializing(false);
       }
     });
 
-    // Safety fallback if INITIAL_SESSION already fired before subscription
-    const hasOAuthParams =
-      window.location.search.includes('code=') ||
-      window.location.hash.includes('access_token=');
-
-    // If OAuth params exist, clean the URL once session is resolved or timeout after 10s
-    let oauthTimeout = null;
-    if (hasOAuthParams) {
-      oauthTimeout = setTimeout(() => {
-        if (mounted) {
-          console.warn('OAuth code exchange timeout reached.');
-          setInitializing(false);
-        }
-      }, 10000);
-    }
-
-    supabase.auth.getSession().then(async ({ data: { session } }) => {
+    supabase.auth.getSession().then(async ({ data: { session }, error: sessionErr }) => {
       if (!mounted) return;
       if (session) {
         if (oauthTimeout) clearTimeout(oauthTimeout);
-        // Clean URL params cleanly without reloading
-        if (window.history.replaceState && (window.location.search.includes('code=') || window.location.hash.includes('access_token='))) {
-          window.history.replaceState({}, document.title, window.location.pathname);
-        }
+        cleanOAuthUrl();
         await refreshContext(session);
-      } else if (!hasOAuthParams) {
-        setInitializing(false);
+        return;
       }
+
+      if (hasOAuthParams) {
+        // getSession() already awaited _initialize(). If session is still null,
+        // try an explicit exchange if a PKCE code is present, otherwise surface error.
+        if (oauthCode) {
+          try {
+            const { data: exData, error: exErr } = await supabase.auth.exchangeCodeForSession(oauthCode);
+            if (!mounted) return;
+            if (exData?.session) {
+              if (oauthTimeout) clearTimeout(oauthTimeout);
+              cleanOAuthUrl();
+              await refreshContext(exData.session);
+              return;
+            }
+            if (exErr) {
+              console.error('OAuth code exchange failed:', exErr);
+              setError(exErr.message || 'Google sign-in exchange failed. Please try again.');
+            }
+          } catch (err) {
+            console.error('OAuth code exchange threw:', err);
+            if (mounted) {
+              setError(err.message || 'Google sign-in failed. Please try again.');
+            }
+          }
+        } else if (sessionErr) {
+          setError(sessionErr.message || 'Could not restore Google sign-in session.');
+        } else {
+          setError('Google sign-in session could not be verified. Please try signing in again.');
+        }
+
+        if (oauthTimeout) clearTimeout(oauthTimeout);
+        cleanOAuthUrl();
+        setCurrentUser(null);
+        localStorage.removeItem(SESSION_KEY);
+        setInitializing(false);
+        return;
+      }
+
+      setInitializing(false);
     });
 
     return () => {
