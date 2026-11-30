@@ -106,6 +106,7 @@ export function buildClassResults({ learners = [], events = [], className = '', 
     .map(r => ({
       ...r,
       totalPoints: r.subjectResults.reduce((acc, s) => acc + (s.hasRecords ? (s.grade?.points || 0) : 0), 0),
+      totalPercent: Math.round(r.subjectResults.reduce((acc, s) => acc + (s.hasRecords ? s.percentage : 0), 0)),
     }));
 
   const ranked = rankDescending(withMarks, r => r.overallMean);

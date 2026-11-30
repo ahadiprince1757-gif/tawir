@@ -1,7 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import AddRecordModal from '../components/AddRecordModal.jsx';
 import AddLearnerModal from '../components/AddLearnerModal.jsx';
-import LandscapeResultSheetModal from '../components/LandscapeResultSheetModal.jsx';
 import MarksEntrySheet from '../components/MarksEntrySheet.jsx';
 import ClassResultsSheet from '../components/ClassResultsSheet.jsx';
 import { runSchoolIntelligenceEngine } from '../features/school-intelligence/index.js';
@@ -175,6 +174,7 @@ export default function TodayView({
             learners={learners}
             events={events}
             currentUser={currentUser}
+            activeSchool={activeSchool}
             activeClass={activeClass}
             onClose={() => setTeacherMode('attendance')}
           />
@@ -267,14 +267,6 @@ export default function TodayView({
           onToast={onToast}
         />
 
-        <LandscapeResultSheetModal
-          isOpen={isLandscapeSheetOpen}
-          onClose={() => setIsLandscapeSheetOpen(false)}
-          learners={learners}
-          events={events}
-          activeSchool={activeSchool}
-          activeClass={activeClass}
-        />
       </section>
     );
   }
@@ -558,15 +550,17 @@ export default function TodayView({
         )}
       </div>
 
-      {/* Landscape Result Sheet Modal */}
-      <LandscapeResultSheetModal
-        isOpen={isLandscapeSheetOpen}
-        onClose={() => setIsLandscapeSheetOpen(false)}
-        learners={learners}
-        events={events}
-        activeSchool={activeSchool}
-        activeClass={activeClass}
-      />
+      {/* Per-class Result Sheet (one class at a time) */}
+      {isLandscapeSheetOpen && (
+        <ClassResultsSheet
+          learners={learners}
+          events={events}
+          currentUser={currentUser}
+          activeSchool={activeSchool}
+          activeClass={activeClass}
+          onClose={() => setIsLandscapeSheetOpen(false)}
+        />
+      )}
 
       {/* Fullscreen Class Marks Entry Sheet (Headteacher / Platform Admin) */}
       {isMarksSheetModalOpen && (
