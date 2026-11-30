@@ -427,10 +427,18 @@ export function AuthProvider({ children }) {
       if (session) {
         await refreshContext(session);
       } else if (event === 'INITIAL_SESSION') {
-        // INITIAL_SESSION fires after Supabase finishes processing any OAuth ?code= or #access_token=
-        setCurrentUser(null);
-        localStorage.removeItem(SESSION_KEY);
-        setInitializing(false);
+        // INITIAL_SESSION fires when Supabase client initializes.
+        // If OAuth query parameters (?code= or #access_token=) are present,
+        // do not set initializing to false; wait for the async exchange to complete.
+        const hasOAuth =
+          window.location.search.includes('code=') ||
+          window.location.hash.includes('access_token=');
+
+        if (!hasOAuth) {
+          setCurrentUser(null);
+          localStorage.removeItem(SESSION_KEY);
+          setInitializing(false);
+        }
       }
     });
 
@@ -439,9 +447,25 @@ export function AuthProvider({ children }) {
       window.location.search.includes('code=') ||
       window.location.hash.includes('access_token=');
 
+    // If OAuth params exist, clean the URL once session is resolved or timeout after 10s
+    let oauthTimeout = null;
+    if (hasOAuthParams) {
+      oauthTimeout = setTimeout(() => {
+        if (mounted) {
+          console.warn('OAuth code exchange timeout reached.');
+          setInitializing(false);
+        }
+      }, 10000);
+    }
+
     supabase.auth.getSession().then(async ({ data: { session } }) => {
       if (!mounted) return;
       if (session) {
+        if (oauthTimeout) clearTimeout(oauthTimeout);
+        // Clean URL params cleanly without reloading
+        if (window.history.replaceState && (window.location.search.includes('code=') || window.location.hash.includes('access_token='))) {
+          window.history.replaceState({}, document.title, window.location.pathname);
+        }
         await refreshContext(session);
       } else if (!hasOAuthParams) {
         setInitializing(false);
@@ -450,6 +474,7 @@ export function AuthProvider({ children }) {
 
     return () => {
       mounted = false;
+      if (oauthTimeout) clearTimeout(oauthTimeout);
       subscription?.unsubscribe();
     };
   }, [refreshContext]);
