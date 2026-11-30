@@ -139,16 +139,20 @@ export function AuthProvider({ children }) {
       }));
     }
 
-    if (activeSchool.userRole === 'headteacher') {
-      // Headteacher sees all classes in their school
-      return classes.filter(c => c.schoolId === activeSchool.id).map(c => ({
-        id: `ht_${c.id}`,
-        classId: c.id,
-        className: c.name,
-        gradeLevel: c.gradeLevel,
-        stream: c.stream,
-        role: 'headteacher',
-      }));
+    if (activeSchool.userRole === 'headteacher' || activeSchool.userRole === 'deputy_headteacher') {
+      // Headteacher / Deputy sees all classes in their school
+      const schoolClasses = classes.filter(c => c.schoolId === activeSchool.id);
+      if (schoolClasses.length > 0) {
+        return schoolClasses.map(c => ({
+          id: `ht_${c.id}`,
+          classId: c.id,
+          className: c.name,
+          gradeLevel: c.gradeLevel,
+          stream: c.stream,
+          role: activeSchool.userRole,
+        }));
+      }
+      return (currentUser.classAssignments || []).filter(a => a.schoolId === activeSchool.id);
     }
 
     // Teacher: only classes assigned to them in class_memberships for this school
@@ -196,12 +200,19 @@ export function AuthProvider({ children }) {
   }, []);
 
   // ── Refresh Permissions & Remote Context ───────────────────────────────────
-  const refreshContext = useCallback(async () => {
+  const refreshContext = useCallback(async (providedSession = null) => {
     if (!isSupabaseConfigured() || !supabase) return;
     try {
       setLoading(true);
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session) return;
+      setError(null);
+      const session = providedSession || (await supabase.auth.getSession())?.data?.session;
+      if (!session) {
+        setCurrentUser(null);
+        setActiveSchoolIdState(null);
+        setActiveClassIdState(null);
+        localStorage.removeItem(SESSION_KEY);
+        return;
+      }
 
       const userId = session.user.id;
 
@@ -215,46 +226,107 @@ export function AuthProvider({ children }) {
 
       const platformRole = adminRow ? adminRow.role : null;
 
-      // 2. Fetch School Memberships
+      // 2. Fetch School Memberships (with school details)
       const { data: memberRows } = await supabase
         .from('school_members')
         .select('school_id, role, status, schools(id, name, code, status)')
-        .eq('user_id', userId);
+        .eq('user_id', userId)
+        .eq('status', 'active');
 
       const memberships = (memberRows || []).map(r => ({
         schoolId:   r.school_id,
-        schoolName: r.schools?.name || 'Unknown School',
+        schoolName: r.schools?.name || 'School',
         schoolCode: r.schools?.code || '',
         role:       r.role,
-        status:     r.status,
+        status:     r.schools?.status || r.status,
       }));
 
-      // 3. Fetch Class Memberships
-      const { data: classRows } = await supabase
-        .from('class_memberships')
-        .select('id, school_id, class_id, role, classes(id, name, grade_level, stream)')
-        .eq('user_id', userId);
+      // 3. Call Phase 2 RPC: get_my_teaching_context()
+      let rpcCtx = null;
+      try {
+        const { data: ctxData, error: ctxErr } = await supabase.rpc('get_my_teaching_context');
+        if (!ctxErr && ctxData) rpcCtx = ctxData;
+      } catch {}
 
-      const classAssignments = (classRows || []).map(r => ({
-        id:         r.id,
-        schoolId:   r.school_id,
-        classId:    r.class_id,
-        className:  r.classes?.name || 'Class',
-        gradeLevel: r.classes?.grade_level || '',
-        stream:     r.classes?.stream || '',
-        role:       r.role,
-      }));
+      let classAssignments = [];
+      let teachingAssignments = [];
+
+      if (rpcCtx && !rpcCtx.error) {
+        if (rpcCtx.is_admin && Array.isArray(rpcCtx.classes)) {
+          classAssignments = rpcCtx.classes.map(c => ({
+            id:         `adm_${c.class_id}`,
+            schoolId:   rpcCtx.school_id,
+            classId:    c.class_id,
+            className:  c.class_name,
+            gradeLevel: c.grade_level || '',
+            stream:     c.stream || '',
+            role:       rpcCtx.role,
+          }));
+        } else if (Array.isArray(rpcCtx.assignments)) {
+          teachingAssignments = rpcCtx.assignments;
+          // Deduplicate classes for the class switcher while keeping all subject assignments
+          const seenClassIds = new Set();
+          for (const a of rpcCtx.assignments) {
+            if (!seenClassIds.has(a.class_id)) {
+              seenClassIds.add(a.class_id);
+              classAssignments.push({
+                id:             a.assignment_id,
+                schoolId:       rpcCtx.school_id,
+                classId:        a.class_id,
+                className:      a.class_name || 'Class',
+                gradeLevel:     a.grade_level || '',
+                stream:         a.stream || '',
+                role:           a.assignment_type || 'teacher',
+                assignmentType: a.assignment_type,
+                isPrimary:      a.is_primary,
+              });
+            }
+          }
+        }
+      } else if (!platformRole) {
+        // Fallback for pre-Phase2 databases: read class_memberships
+        const { data: classRows } = await supabase
+          .from('class_memberships')
+          .select('id, school_id, class_id, role, classes(id, name, grade_level, stream)')
+          .eq('user_id', userId);
+
+        classAssignments = (classRows || []).map(r => ({
+          id:         r.id,
+          schoolId:   r.school_id,
+          classId:    r.class_id,
+          className:  r.classes?.name || 'Class',
+          gradeLevel: r.classes?.grade_level || '',
+          stream:     r.classes?.stream || '',
+          role:       r.role,
+        }));
+      }
+
+      const initialSchoolId =
+        rpcCtx?.school_id ||
+        memberships[0]?.schoolId ||
+        (platformRole ? (schools[0]?.id || '11111111-1111-1111-1111-111111111111') : null);
+      const initialClassId = classAssignments[0]?.classId || null;
 
       const updated = {
         userId,
-        name:        session.user.user_metadata?.full_name || session.user.email,
-        email:       session.user.email,
+        name:                session.user.user_metadata?.full_name || session.user.user_metadata?.name || session.user.email,
+        email:               session.user.email,
         platformRole,
         memberships,
         classAssignments,
+        teachingAssignments,
+        allowClassTeacherAllSubjects: Boolean(rpcCtx?.allow_class_teacher_all_subjects),
+        unassigned:          !platformRole && memberships.length === 0,
+        activeSchoolId:      initialSchoolId,
+        activeClassId:       initialClassId,
+        role:                platformRole || memberships[0]?.role || 'teacher',
+        className:           classAssignments[0]?.className || null,
+        classId:             initialClassId,
       };
 
       setCurrentUser(updated);
+      if (initialSchoolId) setActiveSchoolIdState(initialSchoolId);
+      if (initialClassId) setActiveClassIdState(initialClassId);
       localStorage.setItem(SESSION_KEY, JSON.stringify(updated));
     } catch (err) {
       console.error('Failed to refresh auth context:', err);
@@ -262,10 +334,102 @@ export function AuthProvider({ children }) {
     } finally {
       setLoading(false);
     }
+  }, [schools]);
+
+  // ── Subscribe to Supabase Auth State ────────────────────────────────────────
+  useEffect(() => {
+    if (!isSupabaseConfigured() || !supabase) return;
+
+    let mounted = true;
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (!mounted) return;
+      if (session) {
+        refreshContext(session);
+      } else {
+        setCurrentUser(null);
+        localStorage.removeItem(SESSION_KEY);
+      }
+    });
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!mounted) return;
+      if (event === 'SIGNED_OUT' || !session) {
+        setCurrentUser(null);
+        setActiveSchoolIdState(null);
+        setActiveClassIdState(null);
+        localStorage.removeItem(SESSION_KEY);
+      } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
+        refreshContext(session);
+      }
+    });
+
+    return () => {
+      mounted = false;
+      subscription?.unsubscribe();
+    };
+  }, [refreshContext]);
+
+  // ── Google / Gmail OAuth Sign-In ────────────────────────────────────────────
+  const signInWithGoogle = useCallback(async () => {
+    if (!isSupabaseConfigured() || !supabase) {
+      return { success: false, error: 'Supabase Auth is not configured.' };
+    }
+    setError(null);
+    const { error: oauthErr } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: window.location.origin,
+      },
+    });
+    if (oauthErr) {
+      return { success: false, error: oauthErr.message };
+    }
+    return { success: true };
   }, []);
 
-  // ── Login (Backend Server Authentication) ───────────────────────────────────
+  // ── Email / Gmail OTP Sign-In ───────────────────────────────────────────────
+  const sendEmailOtp = useCallback(async (email) => {
+    if (!isSupabaseConfigured() || !supabase) {
+      return { success: false, error: 'Supabase Auth is not configured.' };
+    }
+    setError(null);
+    const { error: otpErr } = await supabase.auth.signInWithOtp({
+      email: email.trim(),
+      options: {
+        emailRedirectTo: window.location.origin,
+        shouldCreateUser: true,
+      },
+    });
+    if (otpErr) {
+      return { success: false, error: otpErr.message };
+    }
+    return { success: true };
+  }, []);
+
+  const verifyEmailOtp = useCallback(async (email, token) => {
+    if (!isSupabaseConfigured() || !supabase) {
+      return { success: false, error: 'Supabase Auth is not configured.' };
+    }
+    setError(null);
+    const { data, error: verifyErr } = await supabase.auth.verifyOtp({
+      email: email.trim(),
+      token: token.trim(),
+      type: 'email',
+    });
+    if (verifyErr) {
+      return { success: false, error: verifyErr.message };
+    }
+    if (data?.session) {
+      await refreshContext(data.session);
+    }
+    return { success: true };
+  }, [refreshContext]);
+
+  // ── Legacy PIN Login (ONLY when Supabase is NOT configured) ─────────────────
   const login = useCallback(async (userId, pin) => {
+    if (isSupabaseConfigured()) {
+      return { success: false, error: 'PIN login is disabled. Please sign in with Google or Email.' };
+    }
     setError(null);
     try {
       const res = await api.login(userId, pin);
@@ -284,7 +448,6 @@ export function AuthProvider({ children }) {
           shortTitle:       user.shortTitle,
           activeSchoolId:   initialSchoolId,
           activeClassId:    initialClassId,
-          // Backward-compatible fields
           role:             user.platformRole || user.memberships?.[0]?.role || 'teacher',
           className:        user.classAssignments?.[0]?.className || null,
           classId:          initialClassId,
@@ -299,21 +462,10 @@ export function AuthProvider({ children }) {
       }
       return { success: false, error: res?.error || 'Authentication failed.' };
     } catch (err) {
-      // Backend returned an error message (such as 'Incorrect PIN.' or 'User account not found.')
       const msg = err.message || '';
-      if (msg.includes('PIN') || msg.includes('found') || msg.includes('required')) {
-        return { success: false, error: msg };
-      }
-
-      console.error('Login request failed:', err);
-      return { 
-        success: false, 
-        error: msg.includes('Failed to fetch') 
-          ? 'Unable to connect to backend server. Please wait a moment while the server wakes up and try again.'
-          : (msg || 'Authentication error.') 
-      };
+      return { success: false, error: msg || 'Authentication error.' };
     }
-  }, [users, schools]);
+  }, []);
 
   const logout = useCallback(() => {
     setCurrentUser(null);
@@ -342,8 +494,12 @@ export function AuthProvider({ children }) {
   }, [currentUser]);
 
   // Derived role helpers
-  const isHeadteacher = Boolean(!isPlatformAdmin && activeSchool?.userRole === 'headteacher');
+  const isHeadteacher = Boolean(
+    !isPlatformAdmin &&
+    (activeSchool?.userRole === 'headteacher' || activeSchool?.userRole === 'deputy_headteacher')
+  );
   const isTeacher = Boolean(!isPlatformAdmin && activeSchool?.userRole === 'teacher');
+  const supabaseConfigured = isSupabaseConfigured();
 
   const contextValue = useMemo(() => ({
     currentUser,
@@ -352,6 +508,7 @@ export function AuthProvider({ children }) {
     isPlatformAdmin,
     isHeadteacher,
     isTeacher,
+    supabaseConfigured,
     memberships: currentUser?.memberships || [],
     schools,
     classes,
@@ -369,6 +526,9 @@ export function AuthProvider({ children }) {
     error,
     setActiveSchoolId,
     setActiveClassId,
+    signInWithGoogle,
+    sendEmailOtp,
+    verifyEmailOtp,
     login,
     logout,
     changePin,
@@ -378,6 +538,7 @@ export function AuthProvider({ children }) {
     isPlatformAdmin,
     isHeadteacher,
     isTeacher,
+    supabaseConfigured,
     schools,
     classes,
     users,
@@ -388,6 +549,9 @@ export function AuthProvider({ children }) {
     error,
     setActiveSchoolId,
     setActiveClassId,
+    signInWithGoogle,
+    sendEmailOtp,
+    verifyEmailOtp,
     login,
     logout,
     changePin,

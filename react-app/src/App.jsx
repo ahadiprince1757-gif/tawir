@@ -391,6 +391,78 @@ export default function App() {
   // ── Gate: show login screen if not authenticated ──────────────────────────────
   if (!currentUser) return <LoginView />;
 
+  if (currentUser.unassigned) {
+    return (
+      <div
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: 'var(--bg)',
+          padding: 24,
+        }}
+      >
+        <div
+          style={{
+            background: 'var(--surface)',
+            border: '1.5px solid var(--border)',
+            borderRadius: 16,
+            padding: '32px 28px',
+            maxWidth: 400,
+            width: '100%',
+            textAlign: 'center',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 16,
+          }}
+        >
+          <h2 style={{ margin: 0, fontSize: 18, color: 'var(--ink)' }}>
+            Waiting for School Assignment
+          </h2>
+          <p style={{ margin: 0, fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.5 }}>
+            You are signed in as <strong>{currentUser.email}</strong>, but your account has not been assigned to a school yet.
+            Ask your Headteacher or Tawi Administrator to add this email to your school.
+          </p>
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 4 }}>
+            <button
+              type="button"
+              onClick={() => auth.refreshContext()}
+              style={{
+                padding: '9px 16px',
+                borderRadius: 8,
+                border: 'none',
+                background: 'var(--ink)',
+                color: 'var(--surface)',
+                fontSize: 13.5,
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Check Again
+            </button>
+            <button
+              type="button"
+              onClick={logout}
+              style={{
+                padding: '9px 16px',
+                borderRadius: 8,
+                border: '1.5px solid var(--border)',
+                background: 'var(--surface)',
+                color: 'var(--ink)',
+                fontSize: 13.5,
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Sign Out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // ── Main App ──────────────────────────────────────────────────────────────────
   return (
     <div className="app">

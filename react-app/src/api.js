@@ -13,9 +13,20 @@ const API_BASE = import.meta.env.VITE_API_URL
 
 async function request(endpoint, options = {}) {
   const url = `${API_BASE}${endpoint}`;
+  const authHeaders = {};
+  if (isSupabaseConfigured() && supabase) {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.access_token) {
+        authHeaders.Authorization = `Bearer ${session.access_token}`;
+      }
+    } catch {}
+  }
+
   const config = {
     headers: {
       'Content-Type': 'application/json',
+      ...authHeaders,
       ...options.headers,
     },
     ...options,

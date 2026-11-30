@@ -1,12 +1,66 @@
+import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { createClient } from '@supabase/supabase-js';
 import { readDb, writeDb } from './db.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '';
+const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || '';
+
+function isSupabaseConfigured() {
+  return Boolean(
+    SUPABASE_URL &&
+    SUPABASE_ANON_KEY &&
+    SUPABASE_URL.startsWith('http') &&
+    !SUPABASE_URL.includes('your-supabase-url')
+  );
+}
+
+/**
+ * Creates a user-scoped Supabase client (anon key + caller's JWT) so PostgreSQL
+ * RLS remains the single source of truth for authorization.
+ */
+function createUserSupabaseClient(authHeader) {
+  return createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { headers: { Authorization: authHeader } },
+  });
+}
+
+async function requireAuth(req, res, next) {
+  if (!isSupabaseConfigured()) {
+    return next();
+  }
+
+  const authHeader = req.headers.authorization || '';
+  if (!authHeader.startsWith('Bearer ')) {
+    return res.status(401).json({ error: 'Authentication required (missing Bearer token).' });
+  }
+
+  const token = authHeader.slice(7).trim();
+  if (!token) {
+    return res.status(401).json({ error: 'Authentication required (empty token).' });
+  }
+
+  try {
+    const userClient = createUserSupabaseClient(authHeader);
+    const { data, error } = await userClient.auth.getUser(token);
+    if (error || !data?.user) {
+      return res.status(401).json({ error: 'Invalid or expired session token.' });
+    }
+    req.user = data.user;
+    req.supabase = userClient;
+    return next();
+  } catch (err) {
+    return res.status(401).json({ error: 'Token verification failed.' });
+  }
+}
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -26,14 +80,21 @@ app.use(express.json({ limit: '10mb' }));
 const distPath = path.resolve(__dirname, '../react-app/dist');
 app.use(express.static(distPath));
 
-// Health Check
+// Health Check (public)
 app.get('/api/health', (req, res) => {
   res.json({
     status: 'ok',
     service: 'Tawir Operating Memory Engine',
     version: '3.0.0',
+    authMode: isSupabaseConfigured() ? 'supabase-jwt' : 'local-dev',
     time: new Date().toISOString()
   });
+});
+
+// Gate all remaining /api/* endpoints behind JWT verification when Supabase is configured
+app.use('/api', (req, res, next) => {
+  if (req.path === '/health') return next();
+  return requireAuth(req, res, next);
 });
 
 // Settings & Setup
@@ -74,8 +135,11 @@ app.get('/api/users', (req, res) => {
   res.json(safeUsers);
 });
 
-// Authentication: Secure Server-Side Login
+// Authentication: Legacy PIN Login (disabled when Supabase Auth is configured)
 app.post('/api/auth/login', (req, res) => {
+  if (isSupabaseConfigured()) {
+    return res.status(410).json({ success: false, error: 'PIN login is disabled. Please sign in with Google or Email.' });
+  }
   const { userId, pin } = req.body;
   if (!userId || !pin) {
     return res.status(400).json({ success: false, error: 'User ID and PIN are required.' });
@@ -109,8 +173,11 @@ app.post('/api/auth/login', (req, res) => {
   });
 });
 
-// Authentication: Secure Server-Side PIN Update
+// Authentication: Legacy PIN Update (disabled when Supabase Auth is configured)
 app.post('/api/auth/change-pin', (req, res) => {
+  if (isSupabaseConfigured()) {
+    return res.status(410).json({ success: false, error: 'PIN authentication is disabled.' });
+  }
   const { userId, oldPin, newPin } = req.body;
   if (!userId || !oldPin || !newPin) {
     return res.status(400).json({ success: false, error: 'User ID, current PIN, and new PIN are required.' });
