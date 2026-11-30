@@ -196,10 +196,11 @@ alter table public.school_members enable row level security;
 -- Members may read the full roster of their own school, OR read their own membership record directly
 drop policy if exists pol_school_members_select on public.school_members;
 
-create policy pol_school_members_select on public.school_members for
-select using (
-        or school_id = public.current_school_id ()
-    );
+create policy pol_school_members_select on public.school_members for select
+using (
+    user_id = auth.uid()
+    or school_id = public.current_school_id()
+);
 
 -- Only admins manage membership
 drop policy if exists pol_school_members_admin_write on public.school_members;
