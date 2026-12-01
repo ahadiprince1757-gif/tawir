@@ -178,6 +178,13 @@ export const api = {
     });
   },
 
+  provisionStaff: async (payload) => {
+    return request('/admin/staff/provision', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
   // ── Learners ───────────────────────────────────────────────────────────────
   getLearners: async () => {
     if (isSupabaseConfigured()) {

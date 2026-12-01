@@ -18,6 +18,7 @@ import EraseDataModal from './components/EraseDataModal.jsx';
 
 // Views
 import LoginView from './views/LoginView.jsx';
+import SetPasswordView from './views/SetPasswordView.jsx';
 import TodayView from './views/TodayView.jsx';
 import LearnersView from './views/LearnersView.jsx';
 import EventTimelineView from './views/EventTimelineView.jsx';
@@ -29,6 +30,7 @@ export default function App() {
     authUser,
     currentUser,
     initializing,
+    needsPasswordSetup,
     isPlatformAdmin,
     isHeadteacher,
     isTeacher,
@@ -417,6 +419,9 @@ export default function App() {
 
   // ── Gate 2: AUTH_UNAUTHENTICATED ────────────────────────────────────────────
   if (!authUser) return <LoginView />;
+
+  // ── Gate 2b: First-time / recovery password setup ───────────────────────────
+  if (needsPasswordSetup) return <SetPasswordView />;
 
   // ── Gate 3: AUTHENTICATED, identity still resolving ─────────────────────────
   if (!currentUser) {

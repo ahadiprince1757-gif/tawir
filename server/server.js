@@ -12,6 +12,7 @@ const __dirname = path.dirname(__filename);
 
 const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '';
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || '';
+const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 
 function isSupabaseConfigured() {
   return Boolean(
@@ -30,6 +31,17 @@ function createUserSupabaseClient(authHeader) {
   return createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
     global: { headers: { Authorization: authHeader } },
+  });
+}
+
+/**
+ * Creates a service-role Supabase admin client strictly for server-side
+ * administrative operations (such as provisioning staff accounts).
+ */
+function createAdminSupabaseClient() {
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) return null;
+  return createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false },
   });
 }
 
@@ -465,6 +477,173 @@ app.post('/api/attendance/toggle', (req, res) => {
     isAbsent: isNowAbsent,
     events
   });
+});
+
+// ── Admin Staff Provisioning (Super Admin / Headteacher only) ──────────────────
+app.post('/api/admin/staff/provision', async (req, res) => {
+  if (!isSupabaseConfigured()) {
+    return res.status(503).json({ error: 'Supabase is not configured on the server.' });
+  }
+
+  const adminClient = createAdminSupabaseClient();
+  if (!adminClient) {
+    return res.status(503).json({ error: 'Service role key is not configured on the server.' });
+  }
+
+  const {
+    email,
+    fullName,
+    role = 'teacher',
+    schoolId,
+    temporaryPassword,
+    assignments = [],
+    redirectTo,
+  } = req.body || {};
+
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  const cleanName = String(fullName || '').trim();
+  if (!normalizedEmail || !normalizedEmail.includes('@')) {
+    return res.status(400).json({ error: 'A valid staff email is required.' });
+  }
+  if (!schoolId) {
+    return res.status(400).json({ error: 'Target schoolId is required.' });
+  }
+  if (!['teacher', 'deputy_headteacher', 'headteacher'].includes(role)) {
+    return res.status(400).json({ error: 'Invalid staff role.' });
+  }
+  if (temporaryPassword && String(temporaryPassword).length < 8) {
+    return res.status(400).json({ error: 'Temporary password must be at least 8 characters.' });
+  }
+
+  try {
+    // 1. Verify caller authorization via DB (platform_admins or school admin)
+    const { data: platformAdmin } = await adminClient
+      .from('platform_admins')
+      .select('role, active')
+      .eq('user_id', req.user.id)
+      .eq('active', true)
+      .maybeSingle();
+
+    const isPlatformAdmin = Boolean(platformAdmin);
+
+    if (!isPlatformAdmin) {
+      if (role === 'headteacher') {
+        return res.status(403).json({ error: 'Only a Platform Admin can provision a headteacher.' });
+      }
+      const { data: callerMember } = await adminClient
+        .from('school_members')
+        .select('role, status')
+        .eq('school_id', schoolId)
+        .eq('user_id', req.user.id)
+        .eq('status', 'active')
+        .maybeSingle();
+
+      if (!callerMember || !['headteacher', 'deputy_headteacher'].includes(callerMember.role)) {
+        return res.status(403).json({ error: 'Forbidden: school admin privileges required.' });
+      }
+    }
+
+    // 2. Find or create/invite Supabase Auth user
+    let targetUserId = null;
+    let mode = 'existing';
+
+    const { data: existingList } = await adminClient.auth.admin.listUsers({ page: 1, perPage: 1000 });
+    const existingUser = (existingList?.users || []).find(
+      (u) => (u.email || '').toLowerCase() === normalizedEmail
+    );
+
+    if (existingUser) {
+      targetUserId = existingUser.id;
+    } else if (temporaryPassword) {
+      const { data: created, error: createErr } = await adminClient.auth.admin.createUser({
+        email: normalizedEmail,
+        password: String(temporaryPassword),
+        email_confirm: true,
+        user_metadata: { full_name: cleanName || normalizedEmail },
+      });
+      if (createErr) {
+        return res.status(400).json({ error: createErr.message });
+      }
+      targetUserId = created.user.id;
+      mode = 'password';
+    } else {
+      const { data: invited, error: inviteErr } = await adminClient.auth.admin.inviteUserByEmail(
+        normalizedEmail,
+        {
+          data: { full_name: cleanName || normalizedEmail },
+          redirectTo: redirectTo || undefined,
+        }
+      );
+      if (inviteErr) {
+        return res.status(400).json({ error: inviteErr.message });
+      }
+      targetUserId = invited.user.id;
+      mode = 'invite';
+    }
+
+    // 3. Upsert profile
+    await adminClient.from('profiles').upsert(
+      {
+        user_id: targetUserId,
+        full_name: cleanName || normalizedEmail,
+        email: normalizedEmail,
+      },
+      { onConflict: 'user_id' }
+    );
+
+    // 4. Upsert school_members
+    const { error: memberErr } = await adminClient.from('school_members').upsert(
+      {
+        school_id: schoolId,
+        user_id: targetUserId,
+        role,
+        status: 'active',
+        invited_by: req.user.id,
+      },
+      { onConflict: 'school_id,user_id' }
+    );
+
+    if (memberErr) {
+      return res.status(400).json({ error: memberErr.message });
+    }
+
+    // 5. Insert optional teaching assignments
+    let assignmentsCount = 0;
+    if (Array.isArray(assignments) && assignments.length > 0) {
+      const rows = assignments
+        .filter((a) => a && a.classId)
+        .map((a) => ({
+          school_id: schoolId,
+          user_id: targetUserId,
+          class_id: a.classId,
+          subject_id: a.subjectId || null,
+          assignment_type: a.assignmentType || 'subject_teacher',
+          is_primary: a.isPrimary !== false,
+          status: 'active',
+        }));
+
+      if (rows.length > 0) {
+        const { error: asgnErr } = await adminClient.from('teaching_assignments').insert(rows);
+        if (asgnErr) {
+          return res.status(400).json({ error: asgnErr.message });
+        }
+        assignmentsCount = rows.length;
+      }
+    }
+
+    return res.status(201).json({
+      success: true,
+      userId: targetUserId,
+      email: normalizedEmail,
+      role,
+      schoolId,
+      mode,
+      assignmentsCount,
+    });
+  } catch (err) {
+    console.error('Staff provision error:', err);
+    return res.status(500).json({ error: err.message || 'Failed to provision staff member.' });
+  }
 });
 
 

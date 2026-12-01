@@ -46,6 +46,7 @@ export function AuthProvider({ children }) {
 
   const [loading, setLoading] = useState(false);
   const [initializing, setInitializing] = useState(() => isSupabaseConfigured());
+  const [needsPasswordSetup, setNeedsPasswordSetup] = useState(false);
   const [error, setError] = useState(null);
   const schoolsRef = useRef(schools);
   const lastResolvedTokenRef = useRef(null);
@@ -470,6 +471,7 @@ export function AuthProvider({ children }) {
 
       if (event === 'SIGNED_OUT') {
         lastResolvedTokenRef.current = null;
+        setNeedsPasswordSetup(false);
         setAuthUser(null);
         setCurrentUser(null);
         setActiveSchoolIdState(null);
@@ -477,6 +479,10 @@ export function AuthProvider({ children }) {
         localStorage.removeItem(SESSION_KEY);
         setInitializing(false);
         return;
+      }
+
+      if (event === 'PASSWORD_RECOVERY') {
+        setNeedsPasswordSetup(true);
       }
 
       if (event === 'INITIAL_SESSION') {
@@ -540,8 +546,25 @@ export function AuthProvider({ children }) {
     return { success: true };
   }, [refreshContext]);
 
+  const updatePassword = useCallback(async (newPassword) => {
+    if (!isSupabaseConfigured() || !supabase) {
+      return { success: false, error: 'Supabase Auth is not configured.' };
+    }
+    if (!newPassword || newPassword.length < 8) {
+      return { success: false, error: 'Password must be at least 8 characters.' };
+    }
+    setError(null);
+    const { error: updErr } = await supabase.auth.updateUser({ password: newPassword });
+    if (updErr) {
+      return { success: false, error: updErr.message };
+    }
+    setNeedsPasswordSetup(false);
+    return { success: true };
+  }, []);
+
   const logout = useCallback(() => {
     lastResolvedTokenRef.current = null;
+    setNeedsPasswordSetup(false);
     setAuthUser(null);
     setCurrentUser(null);
     setActiveSchoolIdState(null);
@@ -600,11 +623,13 @@ export function AuthProvider({ children }) {
     activeClass,
     loading,
     initializing,
+    needsPasswordSetup,
     error,
     setActiveSchoolId,
     setActiveClassId,
     signInWithGoogle,
     signInWithPassword,
+    updatePassword,
     logout,
     changePin,
     refreshContext,
@@ -623,11 +648,13 @@ export function AuthProvider({ children }) {
     activeClass,
     loading,
     initializing,
+    needsPasswordSetup,
     error,
     setActiveSchoolId,
     setActiveClassId,
     signInWithGoogle,
     signInWithPassword,
+    updatePassword,
     logout,
     changePin,
     refreshContext,
