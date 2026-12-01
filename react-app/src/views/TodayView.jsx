@@ -109,56 +109,34 @@ export default function TodayView({
         {/* Class Header */}
         <div className="teacher-header-bar">
           <div>
-            <h1 className="teacher-class-title">{currentUser.className || 'My Class'}</h1>
+            <h1 className="teacher-class-title">
+              {activeClass?.className || currentUser.className || 'My Class'}
+            </h1>
             <div className="teacher-class-meta">
-              {learners.length} Registered • <strong style={{ color: absentCount > 0 ? '#b91c1c' : '#15803d' }}>
-                {absentCount > 0 ? `${absentCount} Absent Today` : 'All Present'}
-              </strong>
+              {presentCount}/{learners.length} Present
+              {absentCount > 0 && (
+                <> • <strong style={{ color: '#b91c1c' }}>{absentCount} Absent</strong></>
+              )}
             </div>
           </div>
-          <div className="teacher-header-actions">
-            <button
-              onClick={() => setTeacherMode('results')}
-              className="btn-sheet-trigger"
-              title="Ranked class results"
-            >
-              Result Sheet
-            </button>
-            <span className="teacher-date-badge">{todayDateLabel()}</span>
-          </div>
+          <span className="teacher-date-badge">{todayDateLabel()}</span>
         </div>
 
-        {/* ── Compact Teacher Quick Action Ribbon ─────────────────────────────── */}
-        <div className="teacher-action-ribbon">
-          <button onClick={() => setIsAddLearnerOpen(true)} className="ribbon-btn">
-            Add Learner
-          </button>
-          <button
-            onClick={() => setTeacherMode(teacherMode === 'marks' ? 'attendance' : 'marks')}
-            className={`ribbon-btn ${teacherMode === 'marks' ? 'active' : ''}`}
-          >
-            {teacherMode === 'marks' ? 'Daily Register' : 'Enter Marks'}
-          </button>
-          <button onClick={() => handleOpenAddRecord('observation')} className="ribbon-btn">
-            Add Note
-          </button>
-        </div>
-
-        {/* ── Workbench Mode Switcher: Daily Register vs Enter Marks Sheet ── */}
+        {/* ── Single 3-Tab Switcher: Register | Marks | Results ── */}
         <div className="workbench-mode-switcher">
           <button
             type="button"
             className={`mode-tab-btn ${teacherMode === 'attendance' ? 'active' : ''}`}
             onClick={() => setTeacherMode('attendance')}
           >
-            Attendance Register
+            Register
           </button>
           <button
             type="button"
             className={`mode-tab-btn ${teacherMode === 'marks' ? 'active' : ''}`}
             onClick={() => setTeacherMode('marks')}
           >
-            Marks Entry Sheet
+            Marks
           </button>
           <button
             type="button"
@@ -166,6 +144,16 @@ export default function TodayView({
             onClick={() => setTeacherMode('results')}
           >
             Results
+          </button>
+        </div>
+
+        {/* ── Compact Secondary Actions ───────────────────────────────────────── */}
+        <div className="teacher-action-ribbon">
+          <button onClick={() => setIsAddLearnerOpen(true)} className="ribbon-btn">
+            + Learner
+          </button>
+          <button onClick={() => handleOpenAddRecord('observation')} className="ribbon-btn">
+            + Note
           </button>
         </div>
 
@@ -211,18 +199,16 @@ export default function TodayView({
                     key={learner.id}
                     className={`teacher-learner-card ${isAbsent ? 'learner-absent' : 'learner-present'}`}
                     onClick={() => onSelectLearner(learner.id)}
-                    title="Tap to view complete learner dossier"
                   >
                     <div className="learner-info-col">
                       <div className="learner-card-name">
                         <strong>{learner.fullName}</strong>
-                        {learner.admissionNumber && (
-                          <span className="learner-adm-badge">#{learner.admissionNumber}</span>
-                        )}
                       </div>
-                      <div className="learner-card-sub">
-                        Tap name for dossier & evidence
-                      </div>
+                      {learner.admissionNumber && (
+                        <div className="learner-card-sub">
+                          #{learner.admissionNumber}
+                        </div>
+                      )}
                     </div>
 
                     {/* Dedicated 44px Direct Attendance Toggle Button */}
@@ -233,7 +219,6 @@ export default function TodayView({
                         e.stopPropagation();
                         onToggleAttendance(todayKey, learner.id);
                       }}
-                      title={isAbsent ? 'Tap to mark Present' : 'Tap to mark Absent'}
                     >
                       {isAbsent ? 'ABSENT' : 'PRESENT'}
                     </button>
@@ -282,23 +267,19 @@ export default function TodayView({
       {/* Top Header */}
       <div className="headteacher-header-bar">
         <div>
-          <h1 className="headteacher-title">School Intelligence</h1>
-          <div className="headteacher-subtitle">
-            {activeSchool?.name || "St. Mary's School"} • {todayDateLabel()}
-          </div>
+          <h1 className="headteacher-title">{activeSchool?.name || "St. Mary's School"}</h1>
+          <div className="headteacher-subtitle">{todayDateLabel()}</div>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <button
             onClick={() => setIsMarksSheetModalOpen(true)}
             className="btn-sheet-trigger"
-            title="Open Class Marks Entry Sheet"
           >
             Enter Marks
           </button>
           <button
             onClick={() => setIsLandscapeSheetOpen(true)}
             className="btn-sheet-trigger"
-            title="View & Print Official Landscape Result Sheet"
           >
             Result Sheet
           </button>
@@ -309,32 +290,30 @@ export default function TodayView({
       <div className="school-pulse-grid">
         <div className="pulse-metric-card pulse-rate">
           <div className="pulse-value">{pulse.attendanceRate}%</div>
-          <div className="pulse-label">Attendance Rate Today</div>
+          <div className="pulse-label">Rate</div>
         </div>
 
         <div 
           className={`pulse-metric-card ${pulse.confirmedAbsentCount > 0 ? 'pulse-warning' : ''}`}
           onClick={() => setActiveFilter(activeFilter === 'absent' ? null : 'absent')}
           style={{ cursor: 'pointer' }}
-          title="Tap to review absent learners"
         >
           <div className="pulse-value">{pulse.confirmedAbsentCount}</div>
-          <div className="pulse-label">Absent Today {activeFilter === 'absent' ? '▴' : '▾'}</div>
+          <div className="pulse-label">Absent {activeFilter === 'absent' ? '▴' : '▾'}</div>
         </div>
 
         <div className="pulse-metric-card">
-          <div className="pulse-value">{pulse.recordedLearnersCount} / {pulse.enrolledCount}</div>
-          <div className="pulse-label">Recorded Coverage</div>
+          <div className="pulse-value">{pulse.recordedLearnersCount}/{pulse.enrolledCount}</div>
+          <div className="pulse-label">Recorded</div>
         </div>
 
         <div 
           className={`pulse-metric-card ${pulse.outstandingClassesCount > 0 ? 'pulse-alert' : ''}`}
           onClick={() => setActiveFilter(activeFilter === 'outstanding' ? null : 'outstanding')}
           style={{ cursor: 'pointer' }}
-          title="Tap to see outstanding class registers"
         >
-          <div className="pulse-value">{pulse.submittedClassesCount} / {pulse.totalClasses}</div>
-          <div className="pulse-label">Registers Submitted {activeFilter === 'outstanding' ? '▴' : '▾'}</div>
+          <div className="pulse-value">{pulse.submittedClassesCount}/{pulse.totalClasses}</div>
+          <div className="pulse-label">Submitted {activeFilter === 'outstanding' ? '▴' : '▾'}</div>
         </div>
       </div>
 
@@ -342,7 +321,7 @@ export default function TodayView({
       {activeFilter === 'absent' && (
         <div className="intelligence-detail-card" style={{ marginBottom: 20 }}>
           <div className="detail-card-head">
-            <strong>Today's Absent Learners ({intelligence.todayAbsentees.length})</strong>
+            <strong>Absent ({intelligence.todayAbsentees.length})</strong>
             <button className="btn-close-compact" onClick={() => setActiveFilter(null)}>x</button>
           </div>
           {intelligence.todayAbsentees.length > 0 ? (
@@ -351,7 +330,7 @@ export default function TodayView({
                 <div key={l.id} className="absentee-row" onClick={() => onSelectLearner(l.id)}>
                   <div>
                     <strong>{l.fullName}</strong>
-                    <div className="absentee-meta">{l.className} • Adm: #{l.admissionNumber || '—'}</div>
+                    <div className="absentee-meta">{l.className} • #{l.admissionNumber || '—'}</div>
                   </div>
                   <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                     {l.guardianPhone && (
@@ -359,7 +338,6 @@ export default function TodayView({
                         href={`tel:${l.guardianPhone}`} 
                         className="btn-call-guardian"
                         onClick={(e) => e.stopPropagation()}
-                        title={`Call Guardian: ${l.guardianPhone}`}
                       >
                         Call
                       </a>
@@ -370,7 +348,6 @@ export default function TodayView({
                         e.stopPropagation();
                         onToggleAttendance(todayKey, l.id);
                       }}
-                      title="Tap to mark present"
                     >
                       Mark Present
                     </button>
@@ -379,7 +356,7 @@ export default function TodayView({
               ))}
             </div>
           ) : (
-            <div className="empty" style={{ padding: 12 }}>No absent learners recorded in submitted registers.</div>
+            <div className="empty" style={{ padding: 12 }}>No absences today.</div>
           )}
         </div>
       )}
@@ -387,7 +364,7 @@ export default function TodayView({
       {activeFilter === 'outstanding' && (
         <div className="intelligence-detail-card" style={{ marginBottom: 20 }}>
           <div className="detail-card-head">
-            <strong>Classes with Outstanding Attendance Registers ({intelligence.outstandingClasses.length})</strong>
+            <strong>Pending Registers ({intelligence.outstandingClasses.length})</strong>
             <button className="btn-close-compact" onClick={() => setActiveFilter(null)}>x</button>
           </div>
           {intelligence.outstandingClasses.length > 0 ? (
@@ -397,22 +374,22 @@ export default function TodayView({
                   <div>
                     <strong>{cls.className}</strong>
                     <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                      {cls.totalLearners} learners pending register submission
+                      {cls.totalLearners} learners
                     </div>
                   </div>
-                  <span className="tag alert">Not Submitted</span>
+                  <span className="tag alert">Pending</span>
                 </div>
               ))}
             </div>
           ) : (
-            <div className="empty" style={{ padding: 12 }}>All class registers have been submitted today.</div>
+            <div className="empty" style={{ padding: 12 }}>All registers submitted.</div>
           )}
         </div>
       )}
 
       {/* ── 2. The 4-Question Headteacher Intelligence Briefing ────────────────── */}
       <div className="briefing-container">
-        <h3 className="briefing-section-title">Daily School Briefing</h3>
+        <h3 className="briefing-section-title">Daily Briefing</h3>
 
         <div className="briefing-box">
           {/* Question 1: What Happened */}
@@ -482,7 +459,7 @@ export default function TodayView({
       {/* ── 3. Chronological School Activity Stream ─────────────────────────── */}
       <div className="activity-stream-container">
         <div className="activity-stream-head">
-          <h3 className="activity-title">Live School Activity Stream</h3>
+          <h3 className="activity-title">Activity</h3>
           
           {/* Activity Category Filters */}
           <div className="activity-filter-pills">
@@ -508,7 +485,7 @@ export default function TodayView({
               className={`pill ${activityCategory === 'incident' ? 'active' : ''}`}
               onClick={() => setActivityCategory('incident')}
             >
-              Incidents & Notes
+              Notes
             </button>
           </div>
         </div>
@@ -545,7 +522,7 @@ export default function TodayView({
           </div>
         ) : (
           <div className="empty" style={{ padding: 24, textAlign: 'center', color: 'var(--muted)' }}>
-            No recorded activities matching this filter.
+            No matching activity.
           </div>
         )}
       </div>

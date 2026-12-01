@@ -148,7 +148,7 @@ export default function MobileHeaderNav({
                   onNavigate('today');
                 }}
               >
-                <span>{isTeacher ? 'My Class Workbench' : 'School Overview'}</span>
+                <span>{isTeacher ? 'My Class' : 'Overview'}</span>
                 <span className="mobile-action-chevron">›</span>
               </button>
 
@@ -159,7 +159,7 @@ export default function MobileHeaderNav({
                   onNavigate('learners');
                 }}
               >
-                <span>Learners Directory</span>
+                <span>Learners</span>
                 <span className="mobile-action-chevron">›</span>
               </button>
 
@@ -172,7 +172,7 @@ export default function MobileHeaderNav({
                     onNavigate('smartsheet');
                   }}
                 >
-                  <span>Smart Sheet (Bulk Ingestion)</span>
+                  <span>Smart Sheet</span>
                   <span className="mobile-action-chevron">›</span>
                 </button>
               )}
@@ -186,7 +186,7 @@ export default function MobileHeaderNav({
                       onNavigate('staff');
                     }}
                   >
-                    <span>Staff Onboarding & Roster</span>
+                    <span>Staff</span>
                     <span className="mobile-action-chevron">›</span>
                   </button>
                   <button
@@ -196,7 +196,7 @@ export default function MobileHeaderNav({
                       onNavigate('timeline');
                     }}
                   >
-                    <span>Event Timeline & Audit</span>
+                    <span>Records</span>
                     <span className="mobile-action-chevron">›</span>
                   </button>
                 </>
