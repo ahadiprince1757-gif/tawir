@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { buildClassResults, buildSubjectResults } from '../features/academic-records/reports/classResults.js';
 import { CANONICAL_SUBJECTS } from '../features/academic-records/models/subjects.js';
+import { useAuth } from '../core/auth/authContext.jsx';
 
 function fmtMean(n) {
   if (n === null || n === undefined || Number.isNaN(n)) return '—';
@@ -23,6 +24,8 @@ export default function ClassResultsSheet({
   activeClass,
   onClose,
 }) {
+  const { schoolSubjects = [] } = useAuth();
+  const subjectsList = schoolSubjects.length > 0 ? schoolSubjects : CANONICAL_SUBJECTS;
   const isTeacher = currentUser?.role === 'teacher';
 
   const classOptions = useMemo(() => {
@@ -53,8 +56,8 @@ export default function ClassResultsSheet({
   );
 
   const results = useMemo(
-    () => buildClassResults({ learners: classLearners, events, className }),
-    [classLearners, events, className]
+    () => buildClassResults({ learners: classLearners, events, className, expectedSubjects: subjectsList }),
+    [classLearners, events, className, subjectsList]
   );
 
   // Position per row depends on the active sort (overall or one subject)
@@ -84,7 +87,7 @@ export default function ClassResultsSheet({
   }, [results, subjectRank, recordById]);
 
   const rankedCount = subjectRank ? subjectRank.ranked.length : results.ranked.length;
-  const sortName = sortBy === 'ALL' ? 'Overall' : CANONICAL_SUBJECTS.find(s => s.code === sortBy)?.name;
+  const sortName = sortBy === 'ALL' ? 'Overall' : subjectsList.find(s => s.code === sortBy)?.name;
   const showClassPicker = !isTeacher && classOptions.length > 1;
 
   return (
@@ -146,7 +149,7 @@ export default function ClassResultsSheet({
                   <th className="crs-c-pos">Pos</th>
                   <th className="crs-c-adm">Adm No</th>
                   <th className="crs-c-name">Learner Name</th>
-                  {CANONICAL_SUBJECTS.map(s => (
+                  {subjectsList.map(s => (
                     <th key={s.code} className={`crs-c-subj ${sortBy === s.code ? 'crs-sorted' : ''}`}>
                       <button
                         type="button"
@@ -170,7 +173,7 @@ export default function ClassResultsSheet({
               <tbody>
                 {rows.length === 0 && (
                   <tr>
-                    <td colSpan={CANONICAL_SUBJECTS.length + 7} className="crs-empty-row">
+                    <td colSpan={subjectsList.length + 7} className="crs-empty-row">
                       No learners in this class.
                     </td>
                   </tr>
@@ -191,7 +194,7 @@ export default function ClassResultsSheet({
                         {rec.admissionNumber ? <span className="crs-adm-pill">{rec.admissionNumber}</span> : '—'}
                       </td>
                       <td className="crs-c-name">{rec.fullName}</td>
-                      {CANONICAL_SUBJECTS.map(s => {
+                      {subjectsList.map(s => {
                         const sr = rec.subjectResults?.find(x => x.subjectCode === s.code);
                         const has = sr && sr.hasRecords && sr.percentage !== null;
                         return (
@@ -216,7 +219,7 @@ export default function ClassResultsSheet({
                 <tfoot>
                   <tr>
                     <td colSpan={3} className="crs-foot-label">Subject Mean</td>
-                    {CANONICAL_SUBJECTS.map(s => {
+                    {subjectsList.map(s => {
                       const a = results.subjectAverages.find(x => x.subjectCode === s.code);
                       return (
                         <td key={s.code} className="crs-c-subj">

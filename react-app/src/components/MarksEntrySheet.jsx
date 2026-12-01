@@ -3,6 +3,7 @@ import { CANONICAL_SUBJECTS, normalizeSubject } from '../features/academic-recor
 import { resolveGrade, GRADING_SYSTEMS } from '../features/academic-records/models/gradingPolicies.js';
 import { createEvent } from '../core/database/schema.js';
 import { todayDateKey } from '../utils/formatters.js';
+import { useAuth } from '../core/auth/authContext.jsx';
 
 export default function MarksEntrySheet({
   learners = [],
@@ -15,7 +16,10 @@ export default function MarksEntrySheet({
   onToast,
   onClose,
 }) {
-  const [selectedSubjectCode, setSelectedSubjectCode] = useState(CANONICAL_SUBJECTS[0].code);
+  const { schoolSubjects = [] } = useAuth();
+  const subjectsList = schoolSubjects.length > 0 ? schoolSubjects : CANONICAL_SUBJECTS;
+
+  const [selectedSubjectCode, setSelectedSubjectCode] = useState(subjectsList[0]?.code || 'MATH');
   const [outOf, setOutOf] = useState('100');
   const [topic, setTopic] = useState('End Term Assessment');
   const [date, setDate] = useState(() => todayDateKey());
@@ -27,8 +31,8 @@ export default function MarksEntrySheet({
   const inputRefs = useRef({});
 
   const activeSubject = useMemo(() => {
-    return CANONICAL_SUBJECTS.find(s => s.code === selectedSubjectCode) || CANONICAL_SUBJECTS[0];
-  }, [selectedSubjectCode]);
+    return subjectsList.find(s => s.code === selectedSubjectCode) || subjectsList[0];
+  }, [subjectsList, selectedSubjectCode]);
 
   const classNameLabel = currentUser?.className || activeClass?.name || activeClass?.className || 'Class';
 
@@ -226,7 +230,7 @@ export default function MarksEntrySheet({
 
       {/* ── 2. Subject Horizontal Pill Bar (Spans 100% width) ── */}
       <nav className="marks-fullscreen-subject-bar" aria-label="Select Subject">
-        {CANONICAL_SUBJECTS.map(subj => {
+        {subjectsList.map(subj => {
           const isSelected = subj.code === selectedSubjectCode;
           return (
             <button

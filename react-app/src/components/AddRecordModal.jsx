@@ -3,6 +3,7 @@ import { createEvent } from '../core/database/schema.js';
 import { CANONICAL_SUBJECTS } from '../features/academic-records/models/subjects.js';
 import { resolveGrade } from '../features/academic-records/models/gradingPolicies.js';
 import { XIcon } from '../Icons.jsx';
+import { useAuth } from '../core/auth/authContext.jsx';
 
 // ─── Record type definitions ────────────────────────────────────────────────
 const RECORD_TYPES = [
@@ -29,11 +30,14 @@ export default function AddRecordModal({
   initialType = 'observation',
   initialLearnerId = '',
 }) {
+  const { schoolSubjects = [] } = useAuth();
+  const subjectsList = schoolSubjects.length > 0 ? schoolSubjects : CANONICAL_SUBJECTS;
+
   const [recordType, setRecordType]           = useState(initialType);
   const [learnerSearch, setLearnerSearch]     = useState('');
   const [selectedLearnerId, setSelectedLearnerId] = useState(initialLearnerId);
   const [showLearnerPicker, setShowLearnerPicker] = useState(false);
-  const [subject, setSubject]                 = useState(CANONICAL_SUBJECTS[0].code);
+  const [subject, setSubject]                 = useState(subjectsList[0]?.code || 'MATH');
   const [score, setScore]                     = useState('');
   const [outOf, setOutOf]                     = useState('100');
   const [topic, setTopic]                     = useState('');
@@ -51,7 +55,7 @@ export default function AddRecordModal({
       setSelectedLearnerId(initialLearnerId);
       setLearnerSearch('');
       setShowLearnerPicker(false);
-      setSubject(CANONICAL_SUBJECTS[0].code);
+      setSubject(subjectsList[0]?.code || 'MATH');
       setScore('');
       setOutOf('100');
       setTopic('');
@@ -106,7 +110,7 @@ export default function AddRecordModal({
     else if (recordType === 'behaviour') { eventType = 'incident'; action = 'discipline'; }
     else if (recordType === 'commendation') { eventType = 'incident'; action = 'commendation'; }
 
-    const activeSubject = CANONICAL_SUBJECTS.find(s => s.code === subject);
+    const activeSubject = subjectsList.find(s => s.code === subject);
 
     const ev = createEvent({
       schoolId: activeSchool?.id || learner?.schoolId || currentUser?.schoolId || '11111111-1111-1111-1111-111111111111',
@@ -253,7 +257,7 @@ export default function AddRecordModal({
                   value={subject}
                   onChange={e => setSubject(e.target.value)}
                 >
-                  {CANONICAL_SUBJECTS.map(s => (
+                  {subjectsList.map(s => (
                     <option key={s.code} value={s.code}>{s.name}</option>
                   ))}
                 </select>

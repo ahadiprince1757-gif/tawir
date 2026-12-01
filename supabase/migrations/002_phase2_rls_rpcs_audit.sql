@@ -266,16 +266,34 @@ drop policy if exists pol_subjects_member_select on public.subjects;
 create policy pol_subjects_member_select on public.subjects for
 select using (
         school_id = public.current_school_id ()
+        or exists (
+            select 1
+            from public.platform_admins pa
+            where pa.user_id = auth.uid ()
+              and pa.active = true
+        )
     );
 
 drop policy if exists pol_subjects_admin_write on public.subjects;
 
 create policy pol_subjects_admin_write on public.subjects for all using (
     public.is_school_admin (school_id)
+    or exists (
+        select 1
+        from public.platform_admins pa
+        where pa.user_id = auth.uid ()
+          and pa.active = true
+    )
 )
 with
     check (
         public.is_school_admin (school_id)
+        or exists (
+            select 1
+            from public.platform_admins pa
+            where pa.user_id = auth.uid ()
+              and pa.active = true
+        )
     );
 
 -- ── 4f. teaching_assignments ──────────────────────────────────────────────────
@@ -1225,7 +1243,7 @@ grant select on public.school_members to authenticated;
 
 grant select, update on public.profiles to authenticated;
 
-grant select on public.subjects to authenticated;
+grant select, insert, update, delete on public.subjects to authenticated;
 
 grant select on public.subject_catalog to authenticated;
 

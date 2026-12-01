@@ -41,6 +41,7 @@ export default function App() {
     classAssignments,
     activeClass,
     setActiveClassId,
+    schoolSubjects,
     logout,
   } = auth;
 
@@ -118,10 +119,10 @@ export default function App() {
     );
   }, [events, currentUser, activeSchool, isPlatformAdmin, isHeadteacher, scopedLearners, activeClass, classAssignments]);
 
-  // Unified School Memory instance (scoped to active tenant)
+  // Unified School Memory instance (scoped to active tenant & its onboarded subjects)
   const schoolMemory = useMemo(() => {
-    return new SchoolMemory(scopedLearners, scopedEvents);
-  }, [scopedLearners, scopedEvents]);
+    return new SchoolMemory(scopedLearners, scopedEvents, schoolSubjects);
+  }, [scopedLearners, scopedEvents, schoolSubjects]);
 
   // ── Backend sync (only when authenticated) ───────────────────────────────────
   useEffect(() => {

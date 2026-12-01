@@ -36,6 +36,7 @@ export function AuthProvider({ children }) {
   const [schools, setSchools] = useState([]);
   const [classes, setClasses] = useState([]);
   const [users, setUsers] = useState([]);
+  const [schoolSubjects, setSchoolSubjects] = useState([]);
   const [authUser, setAuthUser] = useState(null);
 
   const [currentUser, setCurrentUser] = useState(null);
@@ -197,6 +198,49 @@ export function AuthProvider({ children }) {
   const setActiveClassId = useCallback((classId) => {
     setActiveClassIdState(classId);
   }, []);
+
+  // ── Load Per-School Subjects from Supabase ──────────────────────────────────
+  const refreshSchoolSubjects = useCallback(async (targetSchoolId = null) => {
+    const sid = targetSchoolId || activeSchool?.id;
+    if (!sid || !isSupabaseConfigured() || !supabase) {
+      setSchoolSubjects([]);
+      return [];
+    }
+    try {
+      const { data, error: subjErr } = await supabase
+        .from('subjects')
+        .select('id, code, name, department, sort_order, active')
+        .eq('school_id', sid)
+        .eq('active', true)
+        .order('sort_order', { ascending: true })
+        .order('name', { ascending: true });
+
+      if (subjErr) {
+        console.warn('Could not load school subjects:', subjErr.message);
+        return [];
+      }
+      const mapped = (data || []).map((s, idx) => ({
+        id: s.id,
+        code: s.code,
+        name: s.name,
+        department: s.department || 'General',
+        order: s.sort_order ?? idx + 1,
+      }));
+      setSchoolSubjects(mapped);
+      return mapped;
+    } catch (err) {
+      console.warn('School subjects load warning:', err.message);
+      return [];
+    }
+  }, [activeSchool?.id]);
+
+  useEffect(() => {
+    if (!authUser || !activeSchool?.id) {
+      setSchoolSubjects([]);
+      return;
+    }
+    refreshSchoolSubjects(activeSchool.id);
+  }, [authUser, activeSchool?.id, refreshSchoolSubjects]);
 
   // ── Identity Resolution (Requires valid Supabase session) ───────────────────
   const refreshContext = useCallback(async (providedSession = null) => {
@@ -612,6 +656,8 @@ export function AuthProvider({ children }) {
     schools,
     classes,
     users,
+    schoolSubjects,
+    refreshSchoolSubjects,
     availableSchools: isPlatformAdmin ? schools : (currentUser?.memberships || []).map(m => ({
       id: m.schoolId,
       name: m.schoolName,
@@ -643,6 +689,8 @@ export function AuthProvider({ children }) {
     schools,
     classes,
     users,
+    schoolSubjects,
+    refreshSchoolSubjects,
     activeSchool,
     currentSchoolClassAssignments,
     activeClass,

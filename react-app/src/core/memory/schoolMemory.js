@@ -13,14 +13,20 @@ import { compileLearnerRecord } from '../../features/academic-records/engine/lea
 import { CANONICAL_SUBJECTS, normalizeSubject } from '../../features/academic-records/models/subjects.js';
 
 export class SchoolMemory {
-  constructor(learners = [], events = []) {
+  constructor(learners = [], events = [], expectedSubjects = CANONICAL_SUBJECTS) {
     this.learners = learners;
     this.events = events;
+    this.expectedSubjects = Array.isArray(expectedSubjects) && expectedSubjects.length > 0
+      ? expectedSubjects
+      : CANONICAL_SUBJECTS;
   }
 
-  updateData(learners, events) {
+  updateData(learners, events, expectedSubjects) {
     this.learners = learners || [];
     this.events = events || [];
+    if (Array.isArray(expectedSubjects) && expectedSubjects.length > 0) {
+      this.expectedSubjects = expectedSubjects;
+    }
   }
 
   /**
@@ -72,7 +78,7 @@ export class SchoolMemory {
     const compiledAcademicRecord = compileLearnerRecord({
       learner,
       subjectAssessmentsMap: subjectMap,
-      expectedSubjects: CANONICAL_SUBJECTS,
+      expectedSubjects: this.expectedSubjects,
     });
 
     // 4. Behaviour / Incidents

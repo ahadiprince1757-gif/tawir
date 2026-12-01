@@ -95,11 +95,14 @@ function levelCounts(rows, gradeOf) {
 /**
  * Overall ranked results for the class.
  */
-export function buildClassResults({ learners = [], events = [], className = '', classId = '' }) {
+export function buildClassResults({ learners = [], events = [], className = '', classId = '', expectedSubjects = CANONICAL_SUBJECTS }) {
+  const activeSubjects = Array.isArray(expectedSubjects) && expectedSubjects.length > 0
+    ? expectedSubjects
+    : CANONICAL_SUBJECTS;
   const ids = new Set(learners.map(l => l.id));
   const learnerSubjectMap = buildLearnerSubjectMap(events, ids);
 
-  const compiled = compileClassRecord({ classId, className, learners, learnerSubjectMap });
+  const compiled = compileClassRecord({ classId, className, learners, learnerSubjectMap, expectedSubjects: activeSubjects });
 
   const withMarks = compiled.learnerRecords
     .filter(r => r.overallMean !== null)
@@ -114,7 +117,7 @@ export function buildClassResults({ learners = [], events = [], className = '', 
     .filter(r => r.overallMean === null)
     .sort((a, b) => (a.fullName || '').localeCompare(b.fullName || ''));
 
-  const subjectsWithMarks = CANONICAL_SUBJECTS.filter(s =>
+  const subjectsWithMarks = activeSubjects.filter(s =>
     compiled.subjectAverages.find(a => a.subjectCode === s.code && a.eligibleLearnersCount > 0)
   );
 

@@ -2,9 +2,20 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { api } from '../api.js';
 import { supabase, isSupabaseConfigured } from '../core/database/supabaseClient.js';
 import { useAuth } from '../core/auth/authContext.jsx';
+import { CANONICAL_SUBJECTS } from '../features/academic-records/models/subjects.js';
 
 export default function StaffOnboardingView({ activeSchool, isPlatformAdmin, onToast }) {
-  const { classes: contextClasses = [] } = useAuth();
+  const {
+    classes: contextClasses = [],
+    schoolSubjects = [],
+    refreshSchoolSubjects,
+  } = useAuth();
+
+  const [subjectCatalog, setSubjectCatalog] = useState(CANONICAL_SUBJECTS);
+  const [customSubjName, setCustomSubjName] = useState('');
+  const [customSubjCode, setCustomSubjCode] = useState('');
+  const [customSubjDept, setCustomSubjDept] = useState('General');
+  const [savingSubject, setSavingSubject] = useState(false);
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -65,6 +76,98 @@ export default function StaffOnboardingView({ activeSchool, isPlatformAdmin, onT
   useEffect(() => {
     loadSchoolData();
   }, [loadSchoolData]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured() || !supabase) return;
+    supabase
+      .from('subject_catalog')
+      .select('id, code, name, department, sort_order')
+      .eq('active', true)
+      .order('sort_order')
+      .then(({ data }) => {
+        if (Array.isArray(data) && data.length > 0) {
+          setSubjectCatalog(data);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleToggleCatalogSubject = async (cat) => {
+    if (!activeSchool?.id || !isSupabaseConfigured() || !supabase) return;
+    setSavingSubject(true);
+    setError('');
+    try {
+      const existing = schoolSubjects.find(
+        (s) => s.code.toUpperCase() === cat.code.toUpperCase()
+      );
+      if (existing) {
+        const { error: updErr } = await supabase
+          .from('subjects')
+          .update({ active: false })
+          .eq('id', existing.id);
+        if (updErr) throw updErr;
+        if (onToast) onToast(`Removed ${cat.name}`);
+      } else {
+        const { error: upsErr } = await supabase.from('subjects').upsert(
+          {
+            school_id: activeSchool.id,
+            catalog_id: cat.id && String(cat.id).includes('-') ? cat.id : null,
+            code: cat.code.toUpperCase(),
+            name: cat.name,
+            department: cat.department || 'General',
+            sort_order: cat.sort_order ?? cat.order ?? 100,
+            active: true,
+          },
+          { onConflict: 'school_id,code' }
+        );
+        if (upsErr) throw upsErr;
+        if (onToast) onToast(`Added ${cat.name}`);
+      }
+      await refreshSchoolSubjects(activeSchool.id);
+    } catch (err) {
+      setError(err.message || 'Could not update school subject.');
+    } finally {
+      setSavingSubject(false);
+    }
+  };
+
+  const handleAddCustomSubject = async (e) => {
+    e.preventDefault();
+    if (!activeSchool?.id || !isSupabaseConfigured() || !supabase) return;
+    const name = customSubjName.trim();
+    if (!name) return;
+    const code = (
+      customSubjCode.trim() ||
+      name.replace(/[^A-Za-z0-9]/g, '').slice(0, 5)
+    ).toUpperCase();
+    if (!code) return;
+
+    setSavingSubject(true);
+    setError('');
+    try {
+      const { error: upsErr } = await supabase.from('subjects').upsert(
+        {
+          school_id: activeSchool.id,
+          catalog_id: null,
+          code,
+          name,
+          department: customSubjDept.trim() || 'General',
+          sort_order: schoolSubjects.length + 1,
+          active: true,
+        },
+        { onConflict: 'school_id,code' }
+      );
+      if (upsErr) throw upsErr;
+      setCustomSubjName('');
+      setCustomSubjCode('');
+      if (onToast) onToast(`Added ${name} (${code})`);
+      await refreshSchoolSubjects(activeSchool.id);
+    } catch (err) {
+      setError(err.message || 'Could not add custom subject.');
+    } finally {
+      setSavingSubject(false);
+    }
+  };
 
   const toggleClassId = (classId) => {
     setSelectedClassIds((prev) =>
@@ -328,6 +431,128 @@ export default function StaffOnboardingView({ activeSchool, isPlatformAdmin, onT
           </button>
         </div>
       </form>
+
+      {/* School Subjects Onboarding Card */}
+      <div
+        style={{
+          background: 'var(--surface)',
+          border: '1.5px solid var(--border)',
+          borderRadius: 14,
+          padding: 20,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 12,
+        }}
+      >
+        <div>
+          <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--ink)' }}>
+            School Subjects ({schoolSubjects.length})
+          </div>
+          <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
+            Select or add the subjects offered at <strong>{activeSchool?.name || 'this school'}</strong>.
+          </div>
+        </div>
+
+        {/* Catalog Quick-Toggle Chips */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          {subjectCatalog.map((cat) => {
+            const active = schoolSubjects.some(
+              (s) => s.code.toUpperCase() === cat.code.toUpperCase()
+            );
+            return (
+              <button
+                key={cat.code}
+                type="button"
+                disabled={savingSubject}
+                onClick={() => handleToggleCatalogSubject(cat)}
+                style={{
+                  padding: '6px 12px',
+                  borderRadius: 999,
+                  border: active ? '1.5px solid var(--ink)' : '1.5px solid var(--border)',
+                  background: active ? 'var(--ink)' : 'var(--bg)',
+                  color: active ? 'var(--surface)' : 'var(--ink)',
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                  cursor: savingSubject ? 'not-allowed' : 'pointer',
+                }}
+              >
+                {active ? '✓ ' : '+ '}{cat.name} ({cat.code})
+              </button>
+            );
+          })}
+          {/* Any custom subjects not in catalog */}
+          {schoolSubjects
+            .filter((s) => !subjectCatalog.some((c) => c.code.toUpperCase() === s.code.toUpperCase()))
+            .map((custom) => (
+              <button
+                key={custom.id || custom.code}
+                type="button"
+                disabled={savingSubject}
+                onClick={() => handleToggleCatalogSubject(custom)}
+                style={{
+                  padding: '6px 12px',
+                  borderRadius: 999,
+                  border: '1.5px solid var(--ink)',
+                  background: 'var(--ink)',
+                  color: 'var(--surface)',
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                  cursor: savingSubject ? 'not-allowed' : 'pointer',
+                }}
+              >
+                ✓ {custom.name} ({custom.code})
+              </button>
+            ))}
+        </div>
+
+        {/* Add Custom Subject */}
+        <form
+          onSubmit={handleAddCustomSubject}
+          style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 4 }}
+        >
+          <input
+            type="text"
+            placeholder="Custom subject name (e.g. French)"
+            value={customSubjName}
+            onChange={(e) => setCustomSubjName(e.target.value)}
+            disabled={savingSubject}
+            style={{ flex: '1 1 180px', padding: '8px 10px', borderRadius: 8, border: '1.5px solid var(--border)', background: 'var(--bg)', color: 'var(--ink)', fontSize: 13 }}
+          />
+          <input
+            type="text"
+            placeholder="Code (e.g. FRE)"
+            maxLength={6}
+            value={customSubjCode}
+            onChange={(e) => setCustomSubjCode(e.target.value.toUpperCase())}
+            disabled={savingSubject}
+            style={{ width: 100, padding: '8px 10px', borderRadius: 8, border: '1.5px solid var(--border)', background: 'var(--bg)', color: 'var(--ink)', fontSize: 13 }}
+          />
+          <input
+            type="text"
+            placeholder="Department"
+            value={customSubjDept}
+            onChange={(e) => setCustomSubjDept(e.target.value)}
+            disabled={savingSubject}
+            style={{ width: 120, padding: '8px 10px', borderRadius: 8, border: '1.5px solid var(--border)', background: 'var(--bg)', color: 'var(--ink)', fontSize: 13 }}
+          />
+          <button
+            type="submit"
+            disabled={savingSubject || !customSubjName.trim()}
+            style={{
+              padding: '8px 14px',
+              borderRadius: 8,
+              border: 'none',
+              background: 'var(--ink)',
+              color: 'var(--surface)',
+              fontSize: 13,
+              fontWeight: 600,
+              cursor: savingSubject ? 'not-allowed' : 'pointer',
+            }}
+          >
+            + Add Subject
+          </button>
+        </form>
+      </div>
 
       {/* Staff Roster Card */}
       <div
