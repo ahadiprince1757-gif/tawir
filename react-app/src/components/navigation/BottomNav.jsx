@@ -54,16 +54,29 @@ export default function BottomNav({
       )}
 
       {showRecords && (
-        <button 
-          className={`bottom-nav-btn ${view === 'timeline' ? 'active' : ''}`}
-          onClick={() => onNavigate('timeline')}
-          type="button"
-        >
-          <span className="bottom-nav-icon">
-            <FileTextIcon size={20} />
-          </span>
-          <span className="bottom-nav-label">Records</span>
-        </button>
+        <>
+          <button 
+            className={`bottom-nav-btn ${view === 'staff' ? 'active' : ''}`}
+            onClick={() => onNavigate('staff')}
+            type="button"
+          >
+            <span className="bottom-nav-icon">
+              <UsersIcon size={20} />
+            </span>
+            <span className="bottom-nav-label">Staff</span>
+          </button>
+
+          <button 
+            className={`bottom-nav-btn ${view === 'timeline' ? 'active' : ''}`}
+            onClick={() => onNavigate('timeline')}
+            type="button"
+          >
+            <span className="bottom-nav-icon">
+              <FileTextIcon size={20} />
+            </span>
+            <span className="bottom-nav-label">Records</span>
+          </button>
+        </>
       )}
     </nav>
   );

@@ -82,6 +82,7 @@ export function getPermissions(context) {
     isHeadteacher,
     isTeacher,
     canManageSchoolOnboarding: isPlatformAdmin,
+    canManageStaff: isPlatformAdmin || isHeadteacher,
     canEraseAllData: isPlatformAdmin || isHeadteacher,
     canResetSystem: isPlatformAdmin || isHeadteacher,
     canViewAllClasses: isPlatformAdmin || isHeadteacher,

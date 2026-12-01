@@ -178,16 +178,28 @@ export default function MobileHeaderNav({
               )}
 
               {(isPlatformAdmin || isHeadteacher) && (
-                <button
-                  className="mobile-sheet-action-btn"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onNavigate('timeline');
-                  }}
-                >
-                  <span>Event Timeline & Audit</span>
-                  <span className="mobile-action-chevron">›</span>
-                </button>
+                <>
+                  <button
+                    className="mobile-sheet-action-btn"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onNavigate('staff');
+                    }}
+                  >
+                    <span>Staff Onboarding & Roster</span>
+                    <span className="mobile-action-chevron">›</span>
+                  </button>
+                  <button
+                    className="mobile-sheet-action-btn"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onNavigate('timeline');
+                    }}
+                  >
+                    <span>Event Timeline & Audit</span>
+                    <span className="mobile-action-chevron">›</span>
+                  </button>
+                </>
               )}
             </div>
 

@@ -23,6 +23,7 @@ import TodayView from './views/TodayView.jsx';
 import LearnersView from './views/LearnersView.jsx';
 import EventTimelineView from './views/EventTimelineView.jsx';
 import SmartSheetView from './views/SmartSheetView.jsx';
+import StaffOnboardingView from './views/StaffOnboardingView.jsx';
 
 export default function App() {
   const auth = useAuth();
@@ -865,6 +866,15 @@ export default function App() {
             onDeleteEvent={handleDeleteEvent}
             onDeleteEventsBatch={handleDeleteEventsBatch}
             onClearAllEvents={handleClearAllEvents}
+          />
+        )}
+
+        {/* Staff Onboarding & Roster (Platform Admin & Headteacher) */}
+        {view === 'staff' && perms.canManageStaff && (
+          <StaffOnboardingView
+            activeSchool={activeSchool}
+            isPlatformAdmin={isPlatformAdmin}
+            onToast={showToast}
           />
         )}
 

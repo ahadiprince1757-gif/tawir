@@ -175,11 +175,16 @@ export default function Sidebar({
             </button>
           )}
 
-          {/* Records/Log visible to Platform Admin & Headteacher */}
+          {/* Records/Log & Staff Onboarding visible to Platform Admin & Headteacher */}
           {(isPlatformAdmin || isHeadteacher) && (
-            <button className={view === 'timeline' ? 'active' : ''} onClick={() => onNavigate('timeline')}>
-              Records (Log)
-            </button>
+            <>
+              <button className={view === 'staff' ? 'active' : ''} onClick={() => onNavigate('staff')}>
+                Staff Onboarding
+              </button>
+              <button className={view === 'timeline' ? 'active' : ''} onClick={() => onNavigate('timeline')}>
+                Records (Log)
+              </button>
+            </>
           )}
         </nav>
 
