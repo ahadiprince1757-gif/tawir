@@ -137,6 +137,17 @@ $$;
 -- Policy naming convention: pol_<table>_<role>_<operation>
 -- Every table: school-scoped isolation first, then role-specific write gates.
 
+-- ── 4a-0. platform_admins ──────────────────────────────────────────────────────
+alter table public.platform_admins enable row level security;
+
+-- Authenticated users may only read their own platform_admins row (never other admins)
+drop policy if exists pol_platform_admins_own_select on public.platform_admins;
+
+create policy pol_platform_admins_own_select on public.platform_admins for select
+using (
+    user_id = auth.uid()
+);
+
 -- ── 4a. schools ───────────────────────────────────────────────────────────────
 alter table public.schools enable row level security;
 
@@ -1204,6 +1215,8 @@ grant
 execute on function public.get_my_teaching_context () to authenticated;
 
 -- Table privileges (RLS decides which rows; grants decide which columns)
+grant select on public.platform_admins to authenticated;
+
 grant select on public.schools to authenticated;
 
 grant select on public.classes to authenticated;
