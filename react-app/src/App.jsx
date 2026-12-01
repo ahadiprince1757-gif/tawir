@@ -391,8 +391,8 @@ export default function App() {
     showToast('Data refreshed from database!');
   };
 
-  // ── Gate: wait while Supabase finishes checking OAuth tokens / session ────────
-  if (initializing && !authUser && !currentUser) {
+  // ── Gate 1: AUTH_INITIALIZING ───────────────────────────────────────────────
+  if (initializing) {
     return (
       <div
         style={{
@@ -415,11 +415,10 @@ export default function App() {
     );
   }
 
-  // ── Gate: show login screen if not authenticated ──────────────────────────────
-  // The login screen is ONLY shown when there is NO authenticated session at all
-  if (!authUser && !currentUser) return <LoginView />;
+  // ── Gate 2: AUTH_UNAUTHENTICATED ────────────────────────────────────────────
+  if (!authUser) return <LoginView />;
 
-  // If authenticated but still resolving identity or currentUser is preparing
+  // ── Gate 3: AUTHENTICATED, identity still resolving ─────────────────────────
   if (!currentUser) {
     return (
       <div

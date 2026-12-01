@@ -38,26 +38,17 @@ export function AuthProvider({ children }) {
   const [users, setUsers] = useState([]);
   const [authUser, setAuthUser] = useState(null);
 
-  const [currentUser, setCurrentUser] = useState(() => {
-    try {
-      const saved = localStorage.getItem(SESSION_KEY);
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return null;
-  });
+  const [currentUser, setCurrentUser] = useState(null);
 
-  const [activeSchoolId, setActiveSchoolIdState] = useState(() => {
-    return currentUser?.activeSchoolId || currentUser?.memberships?.[0]?.schoolId || '11111111-1111-1111-1111-111111111111';
-  });
+  const [activeSchoolId, setActiveSchoolIdState] = useState(null);
 
-  const [activeClassId, setActiveClassIdState] = useState(() => {
-    return currentUser?.activeClassId || null;
-  });
+  const [activeClassId, setActiveClassIdState] = useState(null);
 
   const [loading, setLoading] = useState(false);
   const [initializing, setInitializing] = useState(() => isSupabaseConfigured());
   const [error, setError] = useState(null);
   const schoolsRef = useRef(schools);
+  const lastResolvedTokenRef = useRef(null);
   useEffect(() => {
     schoolsRef.current = schools;
   }, [schools]);
@@ -206,10 +197,9 @@ export function AuthProvider({ children }) {
     setActiveClassIdState(classId);
   }, []);
 
-  // ── Refresh Permissions & Remote Context ───────────────────────────────────
+  // ── Identity Resolution (Requires valid Supabase session) ───────────────────
   const refreshContext = useCallback(async (providedSession = null) => {
     if (!isSupabaseConfigured() || !supabase) {
-      setInitializing(false);
       return;
     }
     try {
@@ -217,14 +207,11 @@ export function AuthProvider({ children }) {
       setError(null);
       const session = providedSession || (await supabase.auth.getSession())?.data?.session;
       if (!session) {
-        setAuthUser(null);
-        setCurrentUser(null);
-        setActiveSchoolIdState(null);
-        setActiveClassIdState(null);
-        localStorage.removeItem(SESSION_KEY);
+        console.warn('[Tawi Auth] refreshContext called without session');
         return;
       }
 
+      lastResolvedTokenRef.current = session.access_token || session.user?.id || null;
       setAuthUser(session.user);
       const userId = session.user.id;
 
@@ -393,6 +380,8 @@ export function AuthProvider({ children }) {
         classId:             initialClassId,
       };
 
+      console.log('[Tawi Context]', 'authUser:', Boolean(session?.user), 'authStatus:', authStatus);
+
       setCurrentUser(updated);
       if (initialSchoolId) setActiveSchoolIdState(initialSchoolId);
       if (initialClassId) setActiveClassIdState(initialClassId);
@@ -402,11 +391,10 @@ export function AuthProvider({ children }) {
       setError(err.message);
     } finally {
       setLoading(false);
-      setInitializing(false);
     }
   }, []);
 
-  // ── Subscribe to Supabase Auth State (single stable listener) ───────────────
+  // ── Session Bootstrap & Auth State Listener ─────────────────────────────────
   useEffect(() => {
     if (!isSupabaseConfigured() || !supabase) {
       setInitializing(false);
@@ -414,6 +402,20 @@ export function AuthProvider({ children }) {
     }
 
     let mounted = true;
+
+    const cleanOAuthUrl = () => {
+      if (
+        window.history.replaceState &&
+        (window.location.search.includes('code=') ||
+          window.location.hash.includes('access_token=') ||
+          window.location.search.includes('error=') ||
+          window.location.hash.includes('error='))
+      ) {
+        window.history.replaceState({}, document.title, window.location.pathname);
+      }
+    };
+
+    // 1. Surface any OAuth error parameters returned in URL immediately
     const urlParams = new URLSearchParams(window.location.search);
     const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
     const urlError =
@@ -424,45 +426,50 @@ export function AuthProvider({ children }) {
 
     if (urlError) {
       setError(urlError);
+      setAuthUser(null);
       setCurrentUser(null);
       localStorage.removeItem(SESSION_KEY);
-      if (window.history.replaceState) {
-        window.history.replaceState({}, document.title, window.location.pathname);
-      }
+      cleanOAuthUrl();
       setInitializing(false);
       return;
     }
 
-    const oauthCode = urlParams.get('code');
-    const hasOAuthParams =
-      Boolean(oauthCode) ||
-      window.location.hash.includes('access_token=');
+    // 2. Single Bootstrap Path: Supabase handles PKCE/implicit URL detection inside getSession()
+    (async () => {
+      try {
+        const { data: { session }, error: sessionErr } = await supabase.auth.getSession();
+        if (!mounted) return;
+        console.log('[Tawi Auth]', 'BOOTSTRAP', 'session:', Boolean(session), 'user:', session?.user?.email);
 
-    let oauthTimeout = null;
-    if (hasOAuthParams) {
-      oauthTimeout = setTimeout(() => {
-        if (mounted) {
-          console.warn('OAuth code exchange timeout reached.');
-          setError('Google sign-in timed out. Please try signing in again.');
-          setInitializing(false);
+        if (sessionErr) {
+          setError(sessionErr.message || 'Could not restore session.');
         }
-      }, 10000);
-    }
 
-    const cleanOAuthUrl = () => {
-      if (
-        window.history.replaceState &&
-        (window.location.search.includes('code=') ||
-          window.location.hash.includes('access_token='))
-      ) {
-        window.history.replaceState({}, document.title, window.location.pathname);
+        if (session) {
+          cleanOAuthUrl();
+          setAuthUser(session.user);
+          await refreshContext(session);
+        } else {
+          setAuthUser(null);
+          setCurrentUser(null);
+          localStorage.removeItem(SESSION_KEY);
+        }
+      } catch (err) {
+        if (!mounted) return;
+        console.error('[Tawi Auth] Bootstrap error:', err);
+        setError(err.message || 'Authentication initialization failed.');
+      } finally {
+        if (mounted) setInitializing(false);
       }
-    };
+    })();
 
+    // 3. Listener for subsequent auth state changes (SIGNED_IN, TOKEN_REFRESHED, SIGNED_OUT)
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (!mounted) return;
+      console.log('[Tawi Auth]', event, 'session:', Boolean(session), 'user:', session?.user?.email);
+
       if (event === 'SIGNED_OUT') {
-        if (oauthTimeout) clearTimeout(oauthTimeout);
+        lastResolvedTokenRef.current = null;
         setAuthUser(null);
         setCurrentUser(null);
         setActiveSchoolIdState(null);
@@ -471,74 +478,28 @@ export function AuthProvider({ children }) {
         setInitializing(false);
         return;
       }
-      if (session) {
-        if (oauthTimeout) clearTimeout(oauthTimeout);
-        cleanOAuthUrl();
-        await refreshContext(session);
-      } else if (event === 'INITIAL_SESSION' && !hasOAuthParams) {
-        setCurrentUser(null);
-        localStorage.removeItem(SESSION_KEY);
-        setInitializing(false);
-      }
-    });
 
-    supabase.auth.getSession().then(async ({ data: { session }, error: sessionErr }) => {
-      if (!mounted) return;
-      if (session) {
-        if (oauthTimeout) clearTimeout(oauthTimeout);
-        cleanOAuthUrl();
-        await refreshContext(session);
+      if (event === 'INITIAL_SESSION') {
+        // Bootstrap above handles initial session resolution
         return;
       }
 
-      if (hasOAuthParams) {
-        // getSession() already awaited _initialize(). If session is still null,
-        // try an explicit exchange if a PKCE code is present, otherwise surface error.
-        if (oauthCode) {
-          try {
-            const { data: exData, error: exErr } = await supabase.auth.exchangeCodeForSession(oauthCode);
-            if (!mounted) return;
-            if (exData?.session) {
-              if (oauthTimeout) clearTimeout(oauthTimeout);
-              cleanOAuthUrl();
-              await refreshContext(exData.session);
-              return;
-            }
-            if (exErr) {
-              console.error('OAuth code exchange failed:', exErr);
-              setError(exErr.message || 'Google sign-in exchange failed. Please try again.');
-            }
-          } catch (err) {
-            console.error('OAuth code exchange threw:', err);
-            if (mounted) {
-              setError(err.message || 'Google sign-in failed. Please try again.');
-            }
-          }
-        } else if (sessionErr) {
-          setError(sessionErr.message || 'Could not restore Google sign-in session.');
-        } else {
-          setError('Google sign-in session could not be verified. Please try signing in again.');
+      if (session) {
+        cleanOAuthUrl();
+        setAuthUser(session.user);
+        if (lastResolvedTokenRef.current !== session.access_token) {
+          await refreshContext(session);
         }
-
-        if (oauthTimeout) clearTimeout(oauthTimeout);
-        cleanOAuthUrl();
-        setCurrentUser(null);
-        localStorage.removeItem(SESSION_KEY);
-        setInitializing(false);
-        return;
       }
-
-      setInitializing(false);
     });
 
     return () => {
       mounted = false;
-      if (oauthTimeout) clearTimeout(oauthTimeout);
       subscription?.unsubscribe();
     };
   }, [refreshContext]);
 
-  // ── Google / Gmail OAuth Sign-In ────────────────────────────────────────────
+  // ── Google OAuth Sign-In ────────────────────────────────────────────────────
   const signInWithGoogle = useCallback(async () => {
     if (!isSupabaseConfigured() || !supabase) {
       return { success: false, error: 'Supabase Auth is not configured.' };
@@ -556,87 +517,31 @@ export function AuthProvider({ children }) {
     return { success: true };
   }, []);
 
-  // ── Email / Gmail OTP Sign-In ───────────────────────────────────────────────
-  const sendEmailOtp = useCallback(async (email) => {
+  // ── Email + Password Sign-In ────────────────────────────────────────────────
+  const signInWithPassword = useCallback(async (email, password) => {
     if (!isSupabaseConfigured() || !supabase) {
       return { success: false, error: 'Supabase Auth is not configured.' };
     }
     setError(null);
-    const { error: otpErr } = await supabase.auth.signInWithOtp({
-      email: email.trim(),
-      options: {
-        emailRedirectTo: window.location.origin,
-        shouldCreateUser: true,
-      },
-    });
-    if (otpErr) {
-      return { success: false, error: otpErr.message };
-    }
-    return { success: true };
-  }, []);
 
-  const verifyEmailOtp = useCallback(async (email, token) => {
-    if (!isSupabaseConfigured() || !supabase) {
-      return { success: false, error: 'Supabase Auth is not configured.' };
-    }
-    setError(null);
-    const { data, error: verifyErr } = await supabase.auth.verifyOtp({
+    const { data, error: signInErr } = await supabase.auth.signInWithPassword({
       email: email.trim(),
-      token: token.trim(),
-      type: 'email',
+      password,
     });
-    if (verifyErr) {
-      return { success: false, error: verifyErr.message };
+
+    if (signInErr) {
+      return { success: false, error: signInErr.message };
     }
+
     if (data?.session) {
       await refreshContext(data.session);
     }
+
     return { success: true };
   }, [refreshContext]);
 
-  // ── Legacy PIN Login (ONLY when Supabase is NOT configured) ─────────────────
-  const login = useCallback(async (userId, pin) => {
-    if (isSupabaseConfigured()) {
-      return { success: false, error: 'PIN login is disabled. Please sign in with Google or Email.' };
-    }
-    setError(null);
-    try {
-      const res = await api.login(userId, pin);
-      if (res && res.success && res.user) {
-        const user = res.user;
-        const initialSchoolId = res.activeSchoolId || user.memberships?.[0]?.schoolId || null;
-        const initialClassId = res.activeClassId || user.classAssignments?.[0]?.classId || null;
-
-        const session = {
-          userId:           user.userId,
-          name:             user.name,
-          email:            user.email,
-          platformRole:     user.platformRole,
-          memberships:      user.memberships || [],
-          classAssignments: user.classAssignments || [],
-          shortTitle:       user.shortTitle,
-          activeSchoolId:   initialSchoolId,
-          activeClassId:    initialClassId,
-          role:             user.platformRole || user.memberships?.[0]?.role || 'teacher',
-          className:        user.classAssignments?.[0]?.className || null,
-          classId:          initialClassId,
-        };
-
-        setCurrentUser(session);
-        setActiveSchoolIdState(initialSchoolId);
-        setActiveClassIdState(initialClassId);
-        localStorage.setItem(SESSION_KEY, JSON.stringify(session));
-
-        return { success: true };
-      }
-      return { success: false, error: res?.error || 'Authentication failed.' };
-    } catch (err) {
-      const msg = err.message || '';
-      return { success: false, error: msg || 'Authentication error.' };
-    }
-  }, []);
-
   const logout = useCallback(() => {
+    lastResolvedTokenRef.current = null;
     setAuthUser(null);
     setCurrentUser(null);
     setActiveSchoolIdState(null);
@@ -699,9 +604,7 @@ export function AuthProvider({ children }) {
     setActiveSchoolId,
     setActiveClassId,
     signInWithGoogle,
-    sendEmailOtp,
-    verifyEmailOtp,
-    login,
+    signInWithPassword,
     logout,
     changePin,
     refreshContext,
@@ -724,9 +627,7 @@ export function AuthProvider({ children }) {
     setActiveSchoolId,
     setActiveClassId,
     signInWithGoogle,
-    sendEmailOtp,
-    verifyEmailOtp,
-    login,
+    signInWithPassword,
     logout,
     changePin,
     refreshContext,

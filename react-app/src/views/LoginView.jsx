@@ -27,27 +27,47 @@ function GoogleIcon() {
 export default function LoginView() {
   const {
     signInWithGoogle,
-    sendEmailOtp,
-    verifyEmailOtp,
+    signInWithPassword,
     supabaseConfigured,
     loading: authLoading,
     error: authError,
   } = useAuth();
 
   const [email, setEmail] = useState('');
-  const [otpCode, setOtpCode] = useState('');
-  const [step, setStep] = useState('email'); // 'email' | 'otp'
+  const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [info, setInfo] = useState('');
 
   const displayError = error || authError;
-
   const busy = submitting || authLoading;
+
+  const handlePasswordSignIn = async (e) => {
+    e.preventDefault();
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !trimmedEmail.includes('@')) {
+      setError('Please enter a valid email address.');
+      return;
+    }
+    if (!password) {
+      setError('Please enter your password.');
+      return;
+    }
+    setError('');
+    setSubmitting(true);
+    try {
+      const res = await signInWithPassword(trimmedEmail, password);
+      if (!res.success) {
+        setError(res.error || 'Invalid email or password.');
+      }
+    } catch (err) {
+      setError(err.message || 'Sign-in failed.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const handleGoogleSignIn = async () => {
     setError('');
-    setInfo('');
     setSubmitting(true);
     try {
       const res = await signInWithGoogle();
@@ -56,52 +76,6 @@ export default function LoginView() {
       }
     } catch (err) {
       setError(err.message || 'Google sign-in failed.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleSendOtp = async (e) => {
-    e.preventDefault();
-    const trimmed = email.trim();
-    if (!trimmed || !trimmed.includes('@')) {
-      setError('Please enter a valid email or Gmail address.');
-      return;
-    }
-    setError('');
-    setInfo('');
-    setSubmitting(true);
-    try {
-      const res = await sendEmailOtp(trimmed);
-      if (!res.success) {
-        setError(res.error || 'Failed to send sign-in code.');
-      } else {
-        setStep('otp');
-        setInfo(`We sent a 6-digit code and sign-in link to ${trimmed}.`);
-      }
-    } catch (err) {
-      setError(err.message || 'Could not send sign-in code.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleVerifyOtp = async (e) => {
-    e.preventDefault();
-    const code = otpCode.replace(/\s+/g, '');
-    if (code.length < 6) {
-      setError('Enter the 6-digit code sent to your email.');
-      return;
-    }
-    setError('');
-    setSubmitting(true);
-    try {
-      const res = await verifyEmailOtp(email.trim(), code);
-      if (!res.success) {
-        setError(res.error || 'Invalid or expired code.');
-      }
-    } catch (err) {
-      setError(err.message || 'Verification failed.');
     } finally {
       setSubmitting(false);
     }
@@ -149,7 +123,7 @@ export default function LoginView() {
             Sign in to Tawi
           </h1>
           <p style={{ fontSize: 13, color: 'var(--muted)', margin: 0 }}>
-            Use your Google account or school email
+            Use your school email or Google account
           </p>
         </div>
 
@@ -169,7 +143,116 @@ export default function LoginView() {
           </div>
         )}
 
-        {/* Google / Gmail OAuth button */}
+        {/* Email + Password Form */}
+        <form onSubmit={handlePasswordSignIn} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div>
+            <label
+              htmlFor="tawi-login-email"
+              style={{
+                fontSize: 11,
+                fontWeight: 700,
+                letterSpacing: '0.08em',
+                color: 'var(--muted)',
+                textTransform: 'uppercase',
+                display: 'block',
+                marginBottom: 6,
+              }}
+            >
+              Email
+            </label>
+            <input
+              id="tawi-login-email"
+              type="email"
+              autoComplete="email"
+              required
+              placeholder="name@school.edu"
+              value={email}
+              onChange={(e) => { setEmail(e.target.value); setError(''); }}
+              disabled={busy}
+              style={{
+                width: '100%',
+                boxSizing: 'border-box',
+                padding: '10px 12px',
+                borderRadius: 8,
+                border: '1.5px solid var(--border)',
+                background: 'var(--bg)',
+                color: 'var(--ink)',
+                fontSize: 14,
+                fontFamily: 'inherit',
+              }}
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="tawi-login-password"
+              style={{
+                fontSize: 11,
+                fontWeight: 700,
+                letterSpacing: '0.08em',
+                color: 'var(--muted)',
+                textTransform: 'uppercase',
+                display: 'block',
+                marginBottom: 6,
+              }}
+            >
+              Password
+            </label>
+            <input
+              id="tawi-login-password"
+              type="password"
+              autoComplete="current-password"
+              required
+              placeholder="Enter your password"
+              value={password}
+              onChange={(e) => { setPassword(e.target.value); setError(''); }}
+              disabled={busy}
+              style={{
+                width: '100%',
+                boxSizing: 'border-box',
+                padding: '10px 12px',
+                borderRadius: 8,
+                border: '1.5px solid var(--border)',
+                background: 'var(--bg)',
+                color: 'var(--ink)',
+                fontSize: 14,
+                fontFamily: 'inherit',
+              }}
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={busy || !supabaseConfigured}
+            style={{
+              width: '100%',
+              padding: '11px 16px',
+              borderRadius: 10,
+              border: 'none',
+              background: 'var(--ink)',
+              color: 'var(--surface)',
+              fontSize: 14,
+              fontWeight: 600,
+              fontFamily: 'inherit',
+              cursor: busy || !supabaseConfigured ? 'not-allowed' : 'pointer',
+              opacity: busy || !supabaseConfigured ? 0.65 : 1,
+              marginTop: 4,
+            }}
+          >
+            {busy ? 'Signing in…' : 'Sign in'}
+          </button>
+        </form>
+
+        {/* Divider */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div style={{ flex: 1, height: 1, background: 'var(--border)' }} />
+          <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+            or
+          </span>
+          <div style={{ flex: 1, height: 1, background: 'var(--border)' }} />
+        </div>
+
+        {/* Google OAuth button */}
         <button
           type="button"
           onClick={handleGoogleSignIn}
@@ -196,196 +279,6 @@ export default function LoginView() {
           <GoogleIcon />
           <span>Continue with Google</span>
         </button>
-
-        {/* Divider */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <div style={{ flex: 1, height: 1, background: 'var(--border)' }} />
-          <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-            or Gmail / Email code
-          </span>
-          <div style={{ flex: 1, height: 1, background: 'var(--border)' }} />
-        </div>
-
-        {/* Email OTP Form */}
-        {step === 'email' ? (
-          <form onSubmit={handleSendOtp} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div>
-              <label
-                htmlFor="tawi-login-email"
-                style={{
-                  fontSize: 11,
-                  fontWeight: 700,
-                  letterSpacing: '0.08em',
-                  color: 'var(--muted)',
-                  textTransform: 'uppercase',
-                  display: 'block',
-                  marginBottom: 6,
-                }}
-              >
-                Email address
-              </label>
-              <input
-                id="tawi-login-email"
-                type="email"
-                autoComplete="email"
-                required
-                placeholder="name@gmail.com"
-                value={email}
-                onChange={(e) => { setEmail(e.target.value); setError(''); }}
-                disabled={busy}
-                style={{
-                  width: '100%',
-                  boxSizing: 'border-box',
-                  padding: '10px 12px',
-                  borderRadius: 8,
-                  border: '1.5px solid var(--border)',
-                  background: 'var(--bg)',
-                  color: 'var(--ink)',
-                  fontSize: 14,
-                  fontFamily: 'inherit',
-                }}
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={busy || !supabaseConfigured}
-              style={{
-                width: '100%',
-                padding: '11px 16px',
-                borderRadius: 10,
-                border: 'none',
-                background: 'var(--ink)',
-                color: 'var(--surface)',
-                fontSize: 14,
-                fontWeight: 600,
-                fontFamily: 'inherit',
-                cursor: busy || !supabaseConfigured ? 'not-allowed' : 'pointer',
-                opacity: busy || !supabaseConfigured ? 0.65 : 1,
-              }}
-            >
-              {busy ? 'Sending code…' : 'Send Sign-In Code'}
-            </button>
-          </form>
-        ) : (
-          <form onSubmit={handleVerifyOtp} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div>
-              <label
-                htmlFor="tawi-login-otp"
-                style={{
-                  fontSize: 11,
-                  fontWeight: 700,
-                  letterSpacing: '0.08em',
-                  color: 'var(--muted)',
-                  textTransform: 'uppercase',
-                  display: 'block',
-                  marginBottom: 6,
-                }}
-              >
-                6-digit verification code
-              </label>
-              <input
-                id="tawi-login-otp"
-                type="text"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                required
-                maxLength={8}
-                placeholder="123456"
-                value={otpCode}
-                onChange={(e) => { setOtpCode(e.target.value); setError(''); }}
-                disabled={busy}
-                style={{
-                  width: '100%',
-                  boxSizing: 'border-box',
-                  padding: '10px 12px',
-                  borderRadius: 8,
-                  border: '1.5px solid var(--border)',
-                  background: 'var(--bg)',
-                  color: 'var(--ink)',
-                  fontSize: 18,
-                  fontWeight: 700,
-                  letterSpacing: '0.2em',
-                  textAlign: 'center',
-                  fontFamily: 'inherit',
-                }}
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={busy}
-              style={{
-                width: '100%',
-                padding: '11px 16px',
-                borderRadius: 10,
-                border: 'none',
-                background: 'var(--ink)',
-                color: 'var(--surface)',
-                fontSize: 14,
-                fontWeight: 600,
-                fontFamily: 'inherit',
-                cursor: busy ? 'not-allowed' : 'pointer',
-                opacity: busy ? 0.65 : 1,
-              }}
-            >
-              {busy ? 'Verifying…' : 'Verify & Sign In'}
-            </button>
-
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5 }}>
-              <button
-                type="button"
-                onClick={() => { setStep('email'); setOtpCode(''); setError(''); setInfo(''); }}
-                disabled={busy}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: 'var(--muted)',
-                  cursor: 'pointer',
-                  padding: 0,
-                  fontFamily: 'inherit',
-                  textDecoration: 'underline',
-                }}
-              >
-                Change email
-              </button>
-              <button
-                type="button"
-                onClick={handleSendOtp}
-                disabled={busy}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: 'var(--ink)',
-                  cursor: 'pointer',
-                  padding: 0,
-                  fontWeight: 600,
-                  fontFamily: 'inherit',
-                  textDecoration: 'underline',
-                }}
-              >
-                Resend code
-              </button>
-            </div>
-          </form>
-        )}
-
-        {/* Info banner */}
-        {info && (
-          <div
-            style={{
-              background: '#ecfdf5',
-              border: '1px solid #10b981',
-              borderRadius: 8,
-              padding: '10px 14px',
-              fontSize: 12.5,
-              color: '#065f46',
-              textAlign: 'center',
-            }}
-          >
-            {info}
-          </div>
-        )}
 
         {/* Error banner */}
         {displayError && (
