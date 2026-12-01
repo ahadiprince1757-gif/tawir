@@ -682,6 +682,98 @@ export default function App() {
     );
   }
 
+  // ── Gate: teacher belongs to school but has no class assignments yet ────────
+  if (isTeacher && classAssignments.length === 0) {
+    return (
+      <div
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: 'var(--bg)',
+          padding: 24,
+        }}
+      >
+        <div
+          style={{
+            background: 'var(--surface)',
+            border: '1.5px solid var(--border)',
+            borderRadius: 16,
+            padding: '32px 28px',
+            maxWidth: 420,
+            width: '100%',
+            textAlign: 'center',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 16,
+          }}
+        >
+          <div style={{ fontSize: 32 }}>📚</div>
+          <h2 style={{ margin: 0, fontSize: 18, color: 'var(--ink)' }}>
+            No Classes Assigned Yet
+          </h2>
+          <p style={{ margin: 0, fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.5 }}>
+            You are a staff member at <strong>{activeSchool?.name || 'your school'}</strong> ({currentUser.email}),
+            but no classes or subjects have been assigned to you yet. Ask your Headteacher to assign your classes.
+          </p>
+          {availableSchools.length > 1 && (
+            <select
+              value={activeSchool?.id || ''}
+              onChange={(e) => setActiveSchoolId(e.target.value)}
+              style={{
+                padding: '8px 12px',
+                borderRadius: 8,
+                border: '1.5px solid var(--border)',
+                background: 'var(--bg)',
+                color: 'var(--ink)',
+                fontSize: 13.5,
+              }}
+            >
+              {availableSchools.map((s) => (
+                <option key={s.id} value={s.id}>{s.name}</option>
+              ))}
+            </select>
+          )}
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 4 }}>
+            <button
+              type="button"
+              onClick={() => auth.refreshContext()}
+              style={{
+                padding: '9px 16px',
+                borderRadius: 8,
+                border: 'none',
+                background: 'var(--ink)',
+                color: 'var(--surface)',
+                fontSize: 13.5,
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Check Again
+            </button>
+            <button
+              type="button"
+              onClick={logout}
+              style={{
+                padding: '9px 16px',
+                borderRadius: 8,
+                border: '1.5px solid var(--border)',
+                background: 'var(--surface)',
+                color: 'var(--ink)',
+                fontSize: 13.5,
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Sign Out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // ── Main App ──────────────────────────────────────────────────────────────────
   return (
     <div className="app">
